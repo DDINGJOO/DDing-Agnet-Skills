@@ -49,7 +49,7 @@ def summary(r):
     out = [f"# 결과 요약\n\n- 상태: **{r['status']}**"]
     out += [f"- {label}: {r[key]}" for label, key in (("시선", "view"), ("이유", "why")) if r.get(key)]
     if "caught" in r:
-        out.append("- 채점 결과: " + ("이대로는 통과하지 못한다" if r["caught"] else "막을 문제가 없다"))
+        out.append("- 채점 결과: " + ("이대로는 통과하지 못한다" if r["caught"] else "비평과 채점에서는 막을 문제가 없다. 기계 검사는 하지 않았으니 check 를 따로 돌린다"))
     form = lambda i: answer(i) if "action" in i else f"- **{i.get('severity', '')}** {i.get('from', '')} 「{i.get('quote', '')}」\n   - 문제: {i['problem']}\n   - 제안: {i.get('suggestion', '')}"
     for title, items in (("거절했거나 다시 떨어진 항목", r.get("unfixed")), ("남은 지적", r.get("left")), ("사람이 고칠 그림 글자", r.get("forFigures"))):
         if items:
@@ -94,8 +94,9 @@ def refinement(r):
 FILES = {"0-summary.md": summary, "1-gen.md": draft, "2-critique.md": critique, "3-eval.md": evaluation, "4-refine.md": refinement}
 
 
-def write(path, run, ids):
-    for r in read(path):
+def write(path, run, ids, record):
+    results = read(path)
+    for r in results:
         if r["id"] not in ids:
             raise ValueError(f"등록하지 않은 글의 결과다: {r['id']}")
         folder = Path(run).expanduser().resolve() / r["id"]
@@ -103,6 +104,10 @@ def write(path, run, ids):
         # 실행 오류로 끝난 글은 단계 기록이 없어 요약만 남긴다
         for name, form in (FILES if "mode" in r else {"0-summary.md": summary}).items():
             (folder / name).write_text(form(r).strip() + "\n", encoding="utf-8")
+        record(r)
         print(r["id"], r["status"], r.get("why", ""), "→", folder)
         if "mode" in r and scores(r):
             print(table(scores(r)))
+    missing = sorted(ids - {r["id"] for r in results})
+    if missing:
+        raise ValueError(f"등록했지만 결과가 없는 글: {', '.join(missing)}. 끝난 것으로 치지 않는다")

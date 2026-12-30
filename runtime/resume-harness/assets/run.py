@@ -1,5 +1,6 @@
 """실행 폴더: 맡긴 일의 등록, 원고의 버전, 원본 자리에 저장."""
 import datetime
+import hashlib
 import json
 import re
 import shutil
@@ -42,6 +43,39 @@ class Versions:
         return new
 
 
+class Verdict:
+    """실행기가 낸 상태와 그때의 글. 판정받은 글과 저장할 글이 같은지 가린다."""
+
+    def __init__(self, folder, work):
+        self.file, self.work = Path(folder) / "verdict.json", Path(work)
+
+    def now(self):
+        text = self.work.read_text(encoding="utf-8")
+        return {name: hashlib.sha256(s.encode()).hexdigest() for name, s in (("page", text), ("text", page.without_figures(text)))}
+
+    def record(self, result):
+        """같은 결과를 다시 기록해도 처음 판정받은 글을 바꾸지 않는다."""
+        source = hashlib.sha256(json.dumps(result, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+        if self.file.is_file() and json.loads(self.file.read_text(encoding="utf-8"))["result"] == source:
+            return
+        data = {"status": result["status"], "result": source, **(self.now() if self.work.is_file() else {})}
+        self.file.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+    def require(self, figures_edited, accept):
+        """통과한 글만 저장하게 한다. 사람이 이유를 적으면 needs-human 이거나 통과 뒤 고친 글도 받고 이유를 남긴다."""
+        if not self.file.is_file():
+            raise ValueError("판정 기록이 없다. 실행을 끝내고 log 로 결과를 기록한 뒤 저장한다")
+        data = json.loads(self.file.read_text(encoding="utf-8"))
+        if data["status"] not in ("pass", "needs-human"):
+            raise ValueError(f"통과하지 않은 글이다({data['status']}). 저장하지 않는다")
+        key = "text" if figures_edited else "page"
+        why = [f"상태가 {data['status']} 다"] if data["status"] != "pass" else []
+        why += ["판정받은 뒤 글이 바뀌었다"] if data.get(key) != self.now()[key] else []
+        if why and not (accept and accept.strip()):
+            raise ValueError(f"{', '.join(why)}. 본인이 읽고 저장하기로 했으면 --accept \"<이유>\" 를 붙인다")
+        return lambda: why and self.file.write_text(json.dumps({**data, "accepted": {"why": why, "reason": accept, **self.now()}}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+
 class Manuscript:
     """작업본과 원본 자리. first 는 원본 자리에 있는 것으로 알고 있는 글이라, 그사이 원본이 바뀌었는지 가릴 때도 쓴다."""
 
@@ -59,19 +93,22 @@ class Manuscript:
 
     def save(self, settings, figures_edited):
         source = settings.writable(self.source)
-        settings.writable(source.with_suffix(".pdf"))
+        pdf = settings.writable(source.with_suffix(".pdf"))
         if check(self.work, self.first, settings, figures_edited):
             raise ValueError("검사에 걸려 저장하지 않았다")
         if source.exists() and (not self.first.exists() or source.read_bytes() != self.first.read_bytes()):
             raise ValueError(f"하네스를 돌리는 사이 원본이 바뀌었다. 덮어쓰지 않는다: {source}")
+        if pdf.exists() and not source.exists():
+            raise ValueError(f"새 글인데 같은 이름의 PDF 가 있다. 덮어쓰지 않는다: {pdf}")
         if source.exists():
-            old = source.parent / "이전"
+            old, now = source.parent / "이전", f"{datetime.datetime.now():%Y%m%d_%H%M%S}"
             old.mkdir(exist_ok=True)
-            shutil.copy2(source, old / f"{source.stem}_{datetime.datetime.now():%Y%m%d_%H%M%S}{source.suffix}")
+            for f in filter(Path.exists, (source, pdf)):
+                shutil.copy2(f, old / f"{f.stem}_{now}{f.suffix}")
         source.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(self.work, source)
         shutil.copy2(self.work, self.first)
-        if not Browser(settings.browser).pdf(source, source.with_suffix(".pdf")):
+        if not Browser(settings.browser).pdf(source, pdf):
             raise ValueError(f"글은 저장했지만 PDF 를 만들지 못했다: {source}")
         return source
 
@@ -146,8 +183,8 @@ def add_post(a, settings):
         raise ValueError("근거 자료에 비밀값이 있어 등록하지 않았다. 지운 뒤 다시 등록한다")
     template = None
     if a.mode == "new":
-        if source.exists():
-            raise ValueError(f"새 글인데 이미 파일이 있다. 덮어쓰지 않는다: {source}")
+        for f in filter(Path.exists, (source, source.with_suffix(".pdf"))):
+            raise ValueError(f"새 글인데 이미 파일이 있다. 덮어쓰지 않는다: {f}")
         if not (a.topic and a.topic.strip()):
             raise ValueError("새 글에는 --topic 이 있어야 한다")
         template = existing(a.template, "형식") if a.template else settings.template
@@ -202,8 +239,15 @@ def add_project(a, settings):
             print(f"알림 {s['name']}: 볼 곳이 설정에도 --hint 에도 없어 보지 않는다. 결과는 partial 이나 stopped 로 남는다")
 
 
-def save(folder, item_id, settings, figures_edited):
+def verdict(folder, item):
+    return Verdict(posts(folder).folder / item["id"], item["path"])
+
+
+def save(folder, item_id, settings, figures_edited, accept=None):
     item = next((i for i in posts(folder).items() if i["id"] == item_id), None)
     if not item:
         raise ValueError(f"등록하지 않은 글이다: {item_id}")
-    return Manuscript(item["path"], item["source"]).save(settings, figures_edited)
+    keep = verdict(folder, item).require(figures_edited, accept)
+    saved = Manuscript(item["path"], item["source"]).save(settings, figures_edited)
+    keep()
+    return saved

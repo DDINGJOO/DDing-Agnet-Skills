@@ -11,8 +11,9 @@
   snapshot <글> <폴더>                  내용이 바뀌었을 때만 v1, v2 … 로 남긴다
   check <글>                           기계 검사. 통과 0, 결함 1, 검사 불가 2
   log <결과 파일> <runDir>              단계별 기록과 점수 비교를 마크다운으로 쓴다
-  save <runDir> --id <번호> [--figures-edited]
-                                       작업본을 검사한 뒤 원본 자리에 넣고 PDF 를 만든다. 있던 글은 이전/ 에 남긴다.
+  save <runDir> --id <번호> [--figures-edited] [--accept <이유>]
+                                       log 에 pass 로 기록된 작업본을 검사한 뒤 원본 자리에 넣고 PDF 를 만든다. 있던 글과 PDF 는 이전/ 에 남긴다.
+                                       needs-human 이거나 통과 뒤 고친 글은 본인이 저장하기로 한 이유를 --accept 로 적어야 저장한다.
                                        사람이 작업본의 그림을 고쳤으면 --figures-edited 를 붙인다
 """
 import argparse
@@ -61,7 +62,7 @@ def parser():
     command("snapshot", "path", "folder")
     command("check", "path")
     command("log", "path", "run")
-    command("save", "run", required=("id",)).add_argument("--figures-edited", action="store_true")
+    command("save", "run", required=("id",), optional=("accept",)).add_argument("--figures-edited", action="store_true")
     return ap
 
 
@@ -71,7 +72,8 @@ def main(a):
     elif a.cmd == "snapshot":
         print(run.Versions(a.folder).add(a.path))
     elif a.cmd == "log":
-        report.write(a.path, a.run, {i["id"] for i in run.posts(a.run).items()})
+        items = {i["id"]: i for i in run.posts(a.run).items()}
+        report.write(a.path, a.run, set(items), lambda r: run.verdict(a.run, items[r["id"]]).record(r))
     else:
         settings = Settings.load(a.config or (run.posts(a.run).config() if a.cmd == "save" else None))
         if a.cmd == "config":
@@ -84,7 +86,7 @@ def main(a):
             path = Path(a.path).expanduser().resolve()
             return check(path, run.Manuscript.first_of(path), settings)
         else:
-            print("저장", run.save(a.run, a.id, settings, a.figures_edited))
+            print("저장", run.save(a.run, a.id, settings, a.figures_edited, a.accept))
     return 0
 
 

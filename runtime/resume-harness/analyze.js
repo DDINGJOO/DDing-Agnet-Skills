@@ -28,7 +28,7 @@ const FOUND = obj({
   unopened: { ...list(obj({ place: str, why: str })), description: '봐야 하는데 열지 못한 곳. 도구가 없거나 권한이 없거나 경로가 틀린 것' },
 })
 const MEMO = obj({ written: bool, conflicts: list(str), questions: { ...list(str), description: '본인만 답할 수 있는 질문' } })
-const VERDICTS = obj({ checked: list(obj({ fact: str, verdict: { type: 'string', enum: ['확인', '불일치', '과장', '확인 불가'] }, source: str, note: str })), fixed: list(str), questions: list(str) })
+const VERDICTS = obj({ checked: list(obj({ fact: str, verdict: { type: 'string', enum: ['확인', '불일치', '과장', '근거 없음', '열지 못함'] }, source: str, note: str })), fixed: list(str), questions: list(str) })
 const VIEWS = obj({
   views: list(obj({
     view: { type: 'string', enum: views.map(v => v.name) }, fit: bool, why: str,
@@ -114,8 +114,8 @@ ${RULE}
 출처를 여는 방법:
 ${this.evidence.opened.map(s => `- ${this.place(s)}`).join('\n')}
 ${this.note}${RULE}
-판정: 확인 / 불일치(출처와 다름) / 과장(출처보다 세게 적음) / 확인 불가(출처를 열어도 근거가 없거나 출처가 열리지 않음).
-불일치와 과장은 출처에 맞게 메모를 고치고 fixed 에 적는다. 확인 불가는 「확인 필요」로 옮긴다. 「본인 확인·답변·결정」이 붙은 줄은 고치지 않고, 출처와 다르면 questions 에만 적는다. 끝난 일처럼 적힌 진행 중인 일이 없는지 꼭 본다.`)
+판정: 확인 / 불일치(출처와 다름) / 과장(출처보다 세게 적음) / 근거 없음(출처를 열었지만 근거가 없음) / 열지 못함(출처를 다시 열지 못해 맞춰 보지 못함).
+불일치와 과장은 출처에 맞게 메모를 고치고 fixed 에 적는다. 근거 없음과 열지 못함은 「확인 필요」로 옮긴다. 「본인 확인·답변·결정」이 붙은 줄은 고치지 않고, 출처와 다르면 questions 에만 적는다. 끝난 일처럼 적힌 진행 중인 일이 없는지 꼭 본다.`)
   }
 
   pick() {
@@ -138,11 +138,12 @@ ${views.map(v => `- ${v.name}: 면접관이 궁금해하는 것은 「${v.asks}�
     if (!out.memoResult?.written) return stop('사실 메모를 쓰지 못했다')
     out.check = await this.verify()
     if (!out.check?.checked.length) return stop('사실 메모를 확인하지 못했다')
-    const confirmed = out.check.checked.filter(c => c.verdict === '확인').length
+    const of = (...names) => out.check.checked.filter(c => names.includes(c.verdict)), confirmed = of('확인').length, unopened = of('열지 못함')
+    if (!of('확인', '불일치', '과장').length) return stop('출처와 맞춰 본 사실이 하나도 없다')
     log(`${project.id} 확인 ${confirmed} · 고치거나 옮긴 것 ${out.check.checked.length - confirmed}`)
     out.views = await this.pick()
     if (!out.views) return stop('시선을 고르지 못했다')
-    const judged = new Set(out.views.views.map(v => v.view)), gaps = [...evidence.gaps, ...views.filter(v => !judged.has(v.name)).map(v => `${v.name} 시선을 판정하지 않았다`)]
+    const judged = new Set(out.views.views.map(v => v.view)), gaps = [...evidence.gaps, ...(unopened.length ? [`다시 맞춰 보지 못한 사실 ${unopened.length}개: ${unopened.map(c => c.fact).join(', ')}`] : []), ...views.filter(v => !judged.has(v.name)).map(v => `${v.name} 시선을 판정하지 않았다`)]
     return { ...out, status: gaps.length ? 'partial' : 'done', ...(gaps.length && { why: gaps.join(' / ') }), questions: [...out.memoResult.questions, ...out.check.questions] }
   }
 }
