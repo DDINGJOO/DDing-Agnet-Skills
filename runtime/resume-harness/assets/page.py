@@ -36,6 +36,16 @@ def bare(s):
     return re.sub(r"<[^>]+>", "", s)
 
 
+def visible(s):
+    """화면에 보이는 글. 글자를 꾸미는 태그는 이어 붙이고 나머지 태그와 줄바꿈은 빈칸 하나로 바꾼다."""
+    s = re.sub(r"</?(?:a|b|code|em|i|mark|small|span|strong|sub|sup|tspan|u)\b[^>]*>", "", re.sub(r"<!--.*?-->", "", s, flags=re.S))
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", s)))
+
+
+def without_figures(s):
+    return re.sub(FIXED["svg"], "<svg/>", s, flags=re.S)
+
+
 def figure(m):
     """그림을 볼 수 없는 사람이 듣는 말도 사실 검사를 받는다."""
     label = re.search(r'<svg\b[^>]*\baria-label="([^"]+)"', m[0])

@@ -1,7 +1,7 @@
 """한 쪽의 기계 검사. 검사는 (쪽, 처음 쪽)을 받아 (수준, 말)을 내는 함수나 객체다. 새 검사는 checklist() 에 더한다."""
 import re
 
-from page import Page, bare
+from page import Page, bare, visible
 from render import Browser
 
 FAIL, UNABLE, NOTE = "FAIL", "검사 불가", "알림"
@@ -15,9 +15,14 @@ class Banned:
         self.name, self.patterns, self.hidden = name, patterns, hidden
 
     def find(self, body):
+        """태그까지 있는 원문과 화면에 보이는 글을 모두 본다. 태그나 &amp;, 줄바꿈으로 나뉜 말도 찾는다."""
         for pattern in self.patterns:
-            for m in pattern.finditer(body):
-                yield "(값 숨김)" if self.hidden else f"…{bare(body[max(0, m.start() - 20):m.end() + 10])}…"
+            seen = set()
+            for text in (body, visible(body)):
+                now = [m for m in pattern.finditer(text) if m[0] not in seen]
+                seen |= {m[0] for m in now}
+                for m in now:
+                    yield "(값 숨김)" if self.hidden else f"…{bare(text[max(0, m.start() - 20):m.end() + 10])}…"
 
     def __call__(self, page, first):
         for around in self.find(page.body):
