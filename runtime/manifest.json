@@ -10,5 +10,19 @@
     "references/figure-examples/steps.svg",
     "references/figure-examples/time-flow.css",
     "references/figure-examples/time-flow.svg"
+  ],
+  "resume-harness": [
+    "analyze.js",
+    "assets/checks.py",
+    "assets/codex.mjs",
+    "assets/harness.py",
+    "assets/page.css",
+    "assets/page.py",
+    "assets/render.py",
+    "assets/report.py",
+    "assets/run.py",
+    "assets/settings.py",
+    "assets/sources.py",
+    "harness.js"
   ]
 }

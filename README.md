@@ -9,6 +9,7 @@ Codex와 Claude Code에서 함께 쓰는 한국어 스킬 모음입니다. 컴�
 | 공부 | [study-dialogue](skills/learning/study-dialogue/SKILL.md) | 내가 설명하는 캐시 무효화 방식에 반례를 하나씩 물어봐 줘. |
 | 글쓰기 | [evidence-writing](skills/writing/evidence-writing/SKILL.md) | 이 실험 기록으로 블로그와 이력서, Notion 초안을 각각 써 줘. |
 | 퇴고 자동화 | [writing-harness](skills/writing/writing-harness/SKILL.md) | 이 원고를 독립 검수 후 퇴고하고 다시 채점해서 결과를 기록해 줘. |
+| 이력서 | [resume-harness](skills/writing/resume-harness/SKILL.md) | 이 프로젝트를 분석해서 사실 메모를 만들고 SRE 시선으로 경력기술서 한 쪽을 써 줘. |
 | 검수 | [writing-review](skills/writing/writing-review/SKILL.md) | 기술 글을 네 가지 기준으로 채점하고 부족한 근거를 인용해 줘. |
 | 발행 | [blog-publish](skills/publishing/blog-publish/SKILL.md) | 기존 티스토리 글을 수정하기 전에 본문과 공개 범위만 대조해 줘. |
 | 개발 | [change-delivery](skills/development/change-delivery/SKILL.md) | 이 이슈를 재현하고 코드를 고친 뒤 완료 조건별로 검증해 줘. |
@@ -50,6 +51,18 @@ python3 scripts/skills.py status
 > 이번에는 결과를 반영해 퇴고하고 독립 검수와 재채점까지 해 줘. 발행하지 말고 작업 폴더와 결과를 남겨 줘.
 
 글 한 편에 여러 작업자가 필요하므로 먼저 한 편으로 시험해 보세요. `probe`는 읽기 전용이고 `review`는 원고를 수정합니다. 한 번에 10편까지 처리합니다. 결과는 실행 디렉터리의 `result.json`과 글별 Markdown 로그에 기록됩니다. 판정과 사람이 볼 항목은 글별 `0-summary.md`에 모입니다. [요청 배정과 재개 방법](skills/writing/writing-harness/references/codex.md)을 참고하세요. 실행 스크립트가 모델을 직접 호출하지는 않습니다. 필요한 작업자가 없으면 독립 검수는 미완료입니다.
+
+## 이력서 실행기
+
+resume-harness도 기본 설치에 포함됩니다. 프로젝트의 노션, 글, 저장소, 예전 이력서에서 사실을 모아 메모로 만들고, 직무별 시선마다 A4 한 쪽을 쓴 뒤 독립 비평과 채점을 거칩니다. 위 요구 사항에 더해 쪽수 검사와 PDF에 Chrome 또는 Chromium과 `pdfinfo`(poppler)가 필요합니다.
+
+결과 폴더, 자료 출처, 시선, 걸러 낼 비공개 낱말처럼 사람마다 다른 값은 `~/.config/resume-harness/config.json`에 둡니다. [설정 형식](skills/writing/resume-harness/references/config.md)을 참고하세요. 설정이 없으면 볼 곳을 요청할 때 알려 주면 됩니다. 열지 못한 출처가 있으면 분석은 `partial`이나 `stopped`로 끝나고 이유를 남깁니다.
+
+> resume-harness로 이 저장소와 docs 폴더를 분석해서 사실 메모를 만들어 줘. 노션은 없어.
+
+> 이 사실 메모로 SRE 시선의 경력기술서 한 쪽을 새로 써 줘. 저장하기 전에 결과를 보여 줘.
+
+Claude Code의 Workflow로 실행합니다. Workflow가 없는 Codex에서는 [재생 실행기](skills/writing/resume-harness/references/codex.md)가 요청을 나누고 독립 에이전트가 답합니다. 다만 저장한 응답을 재생해 끝까지 도는 것만 확인했고, 실제 Codex 에이전트로는 아직 돌려 보지 않았습니다. 노션 같은 외부 출처는 쓰는 도구에 따로 연결돼 있어야 합니다. 글의 형식은 HTML 한 쪽만 지원합니다.
 
 ## 업데이트와 제거
 
