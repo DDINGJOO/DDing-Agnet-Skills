@@ -1,0 +1,4 @@
+interface:
+  display_name: "개발과 검증"
+  short_description: "이슈의 완료 조건을 구현과 시험, 독립 검토, 인계까지 연결합니다"
+  default_prompt: "$change-delivery로 이 이슈를 구현하고 검증 결과와 남은 제약을 정리해 줘."
