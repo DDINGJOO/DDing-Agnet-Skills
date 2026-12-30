@@ -9,5 +9,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - run: python3 scripts/skills.py check
+      - run: node runtime/writing-harness/assets/dry-run.mjs
+      - run: node --test runtime/writing-harness/assets/codex.test.mjs
       - run: python3 -m unittest discover -s tests -v

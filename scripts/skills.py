@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install and sync document-only skill bundles from a Git remote. Python 3.9+."""
+"""Install and sync skills with optional runtime files from a Git remote. Python 3.9+."""
 import argparse
 import fcntl
 import json
@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-HOME = Path.home()
+HOME = Path.home().resolve()
 ROOT = HOME / ".local/share/dding-agnet-skills"
 CURRENT = ROOT / "current"
 TOOL = ROOT / "skills.py"
@@ -57,6 +57,30 @@ def catalog(base):
     return entries
 
 
+def runtime_files(base, entries):
+    """Only map declared code and assets, never evaluate downloaded code here."""
+    mapping = json.loads((base / "manifest.json").read_text(encoding="utf-8"))
+    require(isinstance(mapping, dict) and mapping, "Invalid runtime manifest")
+    for name, files in mapping.items():
+        require(name in entries and isinstance(files, list) and files, f"Unknown runtime: {name}")
+        seen = set()
+        for rel in files:
+            require(isinstance(rel, str) and re.fullmatch(r"[a-z0-9_-]+(?:/[a-z0-9_-]+)*[.](?:py|m?js|svg|css)", rel),
+                    f"Invalid runtime path: {rel}")
+            src, dest = base / name / rel, entries[name] / rel
+            require(rel not in seen and not dest.exists(), f"Duplicate runtime path: {rel}")
+            seen.add(rel)
+            require(src.is_file() and src.resolve() == base.resolve() / name / rel and src.stat().st_size,
+                    f"Missing or linked runtime file: {rel}")
+            yield src, dest
+
+
+def merge_runtime(base, entries):
+    for src, dest in list(runtime_files(base, entries)):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        src.rename(dest)
+
+
 def git(*args, timeout=10):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
@@ -64,26 +88,29 @@ def git(*args, timeout=10):
                           env=env, check=True, capture_output=True, timeout=timeout).stdout
 
 
-def fetch(source):
+def fetch(source, with_runtime):
     if not (ROOT / "cache.git/HEAD").exists():
         git("init", "--bare", "-q")
     git("fetch", "--depth=1", "--no-tags", "--quiet", source, "refs/heads/main")
     rev = git("rev-parse", "--verify", "FETCH_HEAD^{commit}").decode().strip()
-    release = ROOT / "releases" / rev
+    release = ROOT / ("runtime-releases" if with_runtime else "releases") / rev
+    roots = ("skills/", "runtime/") if with_runtime else ("skills/",)
     if not release.exists():
         with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
             tree = Path(tmp) / "tree"
-            for entry in git("ls-tree", "-rz", rev, "skills/").split(b"\0"):
+            for entry in git("ls-tree", "-rz", rev, *roots).split(b"\0"):
                 if not entry:
                     continue
                 meta, path = entry.decode().split("\t", 1)
                 mode, kind, oid = meta.split()
-                require(mode == "100644" and kind == "blob" and path.startswith("skills/")
+                require(mode == "100644" and kind == "blob" and path.startswith(roots)
                         and ".." not in Path(path).parts, f"Unsafe entry: {path}")
                 dest = tree / path
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(git("cat-file", "blob", oid))
             entries = catalog(tree / "skills")
+            if with_runtime:
+                merge_runtime(tree / "runtime", entries)
             bundle = Path(tmp) / "bundle"
             bundle.mkdir()
             for name, folder in entries.items():
@@ -194,6 +221,7 @@ def main():
     parser.add_argument("action", choices=["check", "install", "sync", "hook", "status", "uninstall"])
     parser.add_argument("--agent", choices=["both", *TARGETS], default="both")
     parser.add_argument("--source", default=REMOTE, help="trusted HTTPS Git URL or local repository for install")
+    parser.add_argument("--docs-only", action="store_true", help="skip declared runtime assets")
     parser.add_argument("--manual", action="store_true", help="install without startup hooks")
     parser.add_argument("--dry-run", action="store_true", help="preview install from the local tree")
     args = parser.parse_args()
@@ -201,6 +229,9 @@ def main():
     targets = {a: str(TARGETS[a].resolve()) for a in agents}
     if args.action == "check" or (args.action == "install" and args.dry_run):
         entries = catalog(Path(__file__).resolve().parents[1] / "skills")
+        runtime = Path(__file__).resolve().parents[1] / "runtime"
+        if not args.docs_only and runtime.is_dir():
+            print("Runtime files:", len(list(runtime_files(runtime, entries))))
         print("Skills:", ", ".join(entries))
         if args.dry_run:
             print("Targets:", *[TARGETS[a] for a in agents])
@@ -223,8 +254,12 @@ def main():
             hooks = [] if args.manual else list(map(str, hook_paths(agents)))
             entry = state.get("entry", hook_entry())
             desired = dict(targets=targets, hooks=hooks, source=source, entry=entry)
-            require(not state or state == desired, "Uninstall first to change targets")
-            release = fetch(source)
+            previous = dict(state)
+            previous.pop("runtime", None)
+            enabled = not args.docs_only
+            require(not previous or previous == desired, "Uninstall first to change targets")
+            desired["runtime"] = enabled
+            release = fetch(source, enabled)
             changes = list(hook_changes(hooks, True, entry))
             names = activate(targets, release)
             write(TOOL, Path(__file__).read_bytes())
@@ -246,10 +281,11 @@ def main():
                 require(links(targets, set(names)) == ([], []), "Links need repair. Run sync.")
                 require(not list(hook_changes(state["hooks"], True, state["entry"])), "Hooks missing. Run install.")
             else:
-                release = fetch(state["source"])
+                release = fetch(state["source"], state.get("runtime", False))
                 names = activate(targets, release)
         if args.action != "hook":
-            print(release.name[:12], *targets, *names)
+            mode = "runtime" if release.parent.name == "runtime-releases" else "docs"
+            print(release.name[:12], mode, *targets, *names)
 
 
 if __name__ == "__main__":

@@ -47,6 +47,8 @@ class Installation(unittest.TestCase):
     def cli(self, *args, fail=False, env=None):
         if args[0] == "install":
             args += ("--source", str(self.remote))
+            if not (self.remote / "runtime").exists():
+                args += ("--docs-only",)
         result = subprocess.run([sys.executable, "-I", SCRIPT, *args], cwd=self.root,
                                 env=env or self.env, capture_output=True, text=True)
         self.assertEqual(result.returncode == 0, not fail, result.stderr + result.stdout)
@@ -145,3 +147,73 @@ class Installation(unittest.TestCase):
         self.cli("install")
         (self.dest / "sample/SKILL.md").unlink()
         self.cli("status", fail=True)
+
+    def test_home_link_is_allowed_but_linked_runtime_is_rejected(self):
+        self.home.mkdir()
+        alias = self.root / "home link"
+        alias.symlink_to(self.home, target_is_directory=True)
+        self.env["HOME"] = str(alias)
+        runtime = self.remote / "runtime"
+        code = runtime / "sample/tool.py"
+        code.parent.mkdir(parents=True)
+        code.write_text("# original")
+        (runtime / "manifest.json").write_text(json.dumps({"sample": ["tool.py"]}))
+        self.commit()
+        self.cli("install")
+        code.rename(code.with_name("other.py"))
+        code.symlink_to("other.py")
+        self.commit()
+        self.cli("sync", fail=True)
+        self.assertEqual((self.dest / "sample/tool.py").read_text(), "# original")
+
+    def test_docs_only_then_default_runtime_persists_across_sync(self):
+        runtime = self.remote / "runtime"
+        code = runtime / "sample/assets/runner.py"
+        code.parent.mkdir(parents=True)
+        marker = self.root / "ran"
+        code.write_text(f"open({str(marker)!r}, 'w').close()")
+        manifest = runtime / "manifest.json"
+        manifest.write_text(json.dumps({"sample": ["assets/runner.py"]}))
+        self.commit()
+        self.cli("install", "--docs-only")
+        installed = self.dest / "sample/assets/runner.py"
+        self.assertFalse(installed.exists())
+        self.cli("install")
+        self.assertEqual(installed.read_bytes(), code.read_bytes())
+        self.assertFalse(marker.exists())
+        code.write_text("# changed")
+        self.commit()
+        self.cli("hook")
+        self.assertEqual(installed.read_text(), "# changed")
+        for invalid in ("../runner.py", "/tmp/script.py", "assets/not-here.py"):
+            manifest.write_text(json.dumps({"sample": [invalid]}))
+            self.commit()
+            self.cli("sync", fail=True)
+            self.assertEqual(installed.read_text(), "# changed")
+
+    def test_installed_harness_from_another_directory(self):
+        for folder in ("skills", "runtime"):
+            shutil.copytree(REPO / folder, self.remote / folder, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
+        self.commit()
+        self.cli("install")
+        assets = self.dest / "writing-harness/assets"
+        post = self.root / "독립 원고.md"
+        post.write_text("# 제목\n\n독립 실행 시험입니다.\n")
+        run = self.root / "replay"
+        def command(*args):
+            return subprocess.check_output(args, cwd=self.root, env=self.env)
+        command(sys.executable, assets / "harness.py", "init", run,
+                "--id", "first", "--mode", "probe", "--post", post)
+        saved = Path(json.loads((run / "args.json").read_text())["skill"])
+        self.assertTrue(saved.samefile(assets.parent))
+        first = json.loads(command("node", assets / "codex.mjs", run))
+        self.assertEqual(len(first["pending"]), 4)
+        self.assertFalse((run / "result.json").exists())
+        self.assertTrue((assets / "revise-check.py").is_file())
+        self.assertTrue((saved / "references/rubric.md").is_file())
+        self.skill("tools", "another")
+        self.commit()
+        self.cli("sync")
+        self.assertFalse(saved.samefile(assets.parent))
+        self.assertEqual(first, json.loads(command("node", saved / "assets/codex.mjs", run)))

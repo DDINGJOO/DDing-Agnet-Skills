@@ -8,6 +8,7 @@ Codex와 Claude Code에서 함께 쓰는 한국어 스킬 모음입니다. 컴�
 | --- | --- | --- |
 | 공부 | [study-dialogue](skills/learning/study-dialogue/SKILL.md) | 내가 설명하는 캐시 무효화 방식에 반례를 하나씩 물어봐 줘. |
 | 글쓰기 | [evidence-writing](skills/writing/evidence-writing/SKILL.md) | 이 실험 기록으로 블로그와 이력서, Notion 초안을 각각 써 줘. |
+| 퇴고 자동화 | [writing-harness](skills/writing/writing-harness/SKILL.md) | 이 원고를 독립 검수 후 퇴고하고 다시 채점해서 결과를 기록해 줘. |
 | 검수 | [writing-review](skills/writing/writing-review/SKILL.md) | 기술 글을 네 가지 기준으로 채점하고 부족한 근거를 인용해 줘. |
 | 발행 | [blog-publish](skills/publishing/blog-publish/SKILL.md) | 기존 티스토리 글을 수정하기 전에 본문과 공개 범위만 대조해 줘. |
 | 개발 | [change-delivery](skills/development/change-delivery/SKILL.md) | 이 이슈를 재현하고 코드를 고친 뒤 완료 조건별로 검증해 줘. |
@@ -16,7 +17,7 @@ Codex에서는 `$evidence-writing`, Claude Code에서는 `/evidence-writing`처�
 
 ## 설치
 
-macOS 또는 Linux에서 Git과 Python 3.9 이상이 필요합니다. 아래 명령은 사용자 계정 범위에서 동작합니다. 설치 전 스킬과 스크립트를 검토하세요. 자동 동기화를 선택하면 앞으로 이 저장소에 병합되는 스킬 지침도 신뢰하게 됩니다.
+macOS 또는 Linux에서 Git, Python 3.9 이상, Node.js 18 이상이 필요합니다. 아래 명령은 사용자 계정 범위에서 동작합니다. 설치 전 스킬과 스크립트를 검토하세요. 자동 동기화를 선택하면 앞으로 이 저장소에 병합되는 스킬 지침과 실행 코드도 신뢰하게 됩니다. 실행기를 제외하려면 설치 명령에 `--docs-only`를 붙입니다.
 
 ```sh
 git clone https://github.com/DDINGJOO/DDing-Agnet-Skills.git
@@ -32,6 +33,24 @@ python3 scripts/skills.py status
 - 자동 설치는 [Codex의 hooks.json](https://developers.openai.com/codex/hooks/)과 [Claude Code의 settings.json](https://code.claude.com/docs/en/hooks)에 `SessionStart` 명령 하나씩을 추가합니다. 설치할 때 설정된 `CODEX_HOME`, `CLAUDE_CONFIG_DIR`를 사용합니다. 설정은 일반 JSON이어야 합니다. 기존 항목은 보존하고 들여쓰기는 바뀔 수 있습니다.
 - 새 세션을 열고 도구가 훅 검토를 요청하면 명령을 확인하세요. Codex는 신뢰한 훅만 실행합니다. 세션이 이미 스킬 목록을 읽었다면 새로 추가된 이름은 다음 세션부터 보일 수 있습니다.
 
+## 글쓰기 실행기 설치
+
+**기본 설치에 writing-harness가 포함됩니다.** 비평 요청을 나누고 점수와 재검 결과로 다음 단계를 결정하려면 Python과 Node.js 18 이상, 독립 작업자를 실행할 수 있는 에이전트가 필요합니다. 선택 사항인 HTML 그림 검수에는 Python Playwright와 Chromium도 필요합니다. 이미 Chrome을 설치한 환경에서는 그림 검사에 `WRITING_BROWSER_CHANNEL=chrome`을 사용할 수 있습니다.
+
+1. [실행기 목록](runtime/manifest.json)과 [실행 코드](runtime/writing-harness)를 검토합니다. 설치 도구와 다른 위치에 보관합니다.
+2. 기존 클론에서는 `git pull --ff-only`로 설치 도구를 갱신합니다. `python3 scripts/skills.py install`을 실행합니다. 처음에 `--agent`, `--source`, `--manual`을 지정했다면 같은 옵션도 붙입니다.
+3. `python3 scripts/skills.py status`에 `runtime`이 나오면 원고가 있는 프로젝트에서 새 세션을 엽니다. Codex에서는 `$writing-harness`, Claude Code에서는 `/writing-harness`로 시작합니다.
+
+**기본 설치에서는 이후 동기화에서도 같은 저장소의 실행 파일을 신뢰합니다.** 시작 훅은 실행 파일을 내려받기만 합니다. 실제 글쓰기 요청 시 에이전트가 해당 코드를 실행합니다. 변경을 먼저 검토하려면 처음부터 `--manual`을 선택하세요. 문서만 받으려면 `install --docs-only`로 다시 설치합니다.
+
+### 첫 실행
+
+> writing-harness로 draft.md를 원문 수정 없이 채점하고, 각 항목의 근거와 미확인 사항을 알려 줘.
+
+> 이번에는 결과를 반영해 퇴고하고 독립 검수와 재채점까지 해 줘. 발행하지 말고 작업 폴더와 결과를 남겨 줘.
+
+글 한 편에 여러 작업자가 필요하므로 먼저 한 편으로 시험해 보세요. `probe`는 읽기 전용이고 `review`는 원고를 수정합니다. 한 번에 10편까지 처리합니다. 결과는 실행 디렉터리의 `result.json`과 글별 Markdown 로그에 기록됩니다. [요청 배정과 재개 방법](skills/writing/writing-harness/references/codex.md)을 참고하세요. 실행 스크립트가 모델을 직접 호출하지는 않습니다. 필요한 작업자가 없으면 독립 검수는 미완료입니다.
+
 ## 업데이트와 제거
 
 ```sh
@@ -42,11 +61,11 @@ python3 scripts/skills.py uninstall
 
 `sync`는 즉시 동기화하고 `status`는 설치된 커밋 앞 12자리와 스킬 이름을 보여 줍니다. 다른 컴퓨터에서 같은 커밋인지 비교할 수 있습니다. 네트워크 오류, 잘못된 배포 형식, 이름 충돌이 발생하면 직전 버전을 유지합니다. 원인을 확인하려면 터미널에서 `sync`를 실행하세요.
 
-동기화는 문서와 표시용 메타데이터만 갱신합니다. 설치 도구 자체를 갱신하려면 클론에서 `git pull --ff-only` 후 변경을 검토하고 같은 옵션으로 설치 명령을 다시 실행합니다. 설치 옵션을 바꿀 때는 제거 후 다시 설치하세요. 제거 명령은 설치한 링크와 훅을 걷어 내고 로컬 캐시는 남깁니다. 클론을 지웠다면 `python3 ~/.local/share/dding-agnet-skills/skills.py uninstall`을 사용할 수 있습니다.
+기본 동기화는 문서, 표시용 메타데이터와 등록한 실행 코드를 함께 갱신합니다. 설치 도구 자체를 갱신하려면 클론에서 `git pull --ff-only` 후 변경을 검토하고 같은 옵션으로 설치 명령을 다시 실행합니다. 설치 옵션을 바꿀 때는 제거 후 다시 설치하세요. 제거 명령은 설치한 링크와 훅을 걷어 내고 로컬 캐시는 남깁니다. 클론을 지웠다면 `python3 ~/.local/share/dding-agnet-skills/skills.py uninstall`을 사용할 수 있습니다.
 
 ## 스킬을 개선할 때
 
 1. `skills/<분야>/<스킬 이름>/SKILL.md`에 작업 목적과 판단 기준을 적습니다. 폴더 이름은 소문자와 하이픈을 사용하고 스킬 이름은 모든 분야에서 고유해야 합니다. 머리말은 기존 예시처럼 `name`, `description` 두 줄을 사용합니다.
 2. 필요한 자료만 `references/*.md`에 넣고 본문에서 연결합니다. 화면 표시 설정은 선택 사항인 `agents/openai.yaml`에 넣습니다. 인증 정보, 내부 주소, 고객 데이터는 넣지 않습니다.
-3. 실제로 놓쳤던 사례를 익명화해 입력과 기대 동작으로 남깁니다. `python3 scripts/skills.py check`와 `python3 -m unittest discover -s tests -v`를 실행하고 실제 요청으로 결과를 확인합니다.
+3. 실제로 놓쳤던 사례를 익명화해 입력과 기대 동작으로 남깁니다. `python3 scripts/skills.py check`와 `python3 -m unittest discover -s tests -v`를 실행하고 실제 요청으로 결과를 확인합니다. 실행기 변경은 `node runtime/writing-harness/assets/dry-run.mjs`와 `node --test runtime/writing-harness/assets/codex.test.mjs`도 실행합니다.
 4. 변경을 검토한 뒤 `main`에 병합합니다. 이전 동작으로 복구하려면 해당 변경을 되돌리는 커밋을 병합합니다. 각 기기가 다음 동기화에서 받아 갑니다.
