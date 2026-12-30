@@ -6,6 +6,7 @@ Codex와 Claude Code에서 함께 쓰는 한국어 스킬 모음입니다. 컴�
 
 | 분야 | 스킬 | 요청 예시 |
 | --- | --- | --- |
+| 배우기 | [study-explain](skills/learning/study-explain/SKILL.md) | 데이터베이스 인덱스를 처음부터 한 조각씩 설명해 줘. SQL은 써 봤어. |
 | 공부 | [study-dialogue](skills/learning/study-dialogue/SKILL.md) | 오늘 공부한 캐시 무효화를 설명할 테니 면접관처럼 반례로 물어봐 줘. |
 | 글쓰기 | [evidence-writing](skills/writing/evidence-writing/SKILL.md) | 이 실험 기록으로 블로그와 이력서, Notion 초안을 각각 써 줘. |
 | 작업 기록 | [notion-worklog](skills/writing/notion-worklog/SKILL.md) | 오늘 한 일을 Notion에 작업 일지로 남기고 경력기술서에 쓸 만한 것은 따로 모아 줘. |
@@ -64,6 +65,10 @@ resume-harness도 기본 설치에 포함됩니다. 프로젝트의 노션, 글,
 > 이 사실 메모로 SRE 시선의 경력기술서 한 쪽을 새로 써 줘. 저장하기 전에 결과를 보여 줘.
 
 Claude Code의 Workflow로 실행합니다. Workflow가 없는 Codex에서는 [재생 실행기](skills/writing/resume-harness/references/codex.md)가 요청을 나누고 독립 에이전트가 답합니다. 다만 저장한 응답을 재생해 끝까지 도는 것만 확인했고, 실제 Codex 에이전트로는 아직 돌려 보지 않았습니다. 노션 같은 외부 출처는 쓰는 도구에 따로 연결돼 있어야 합니다. 글의 형식은 HTML 한 쪽만 지원합니다.
+
+## 학습 실행기
+
+study-explain도 기본 설치에 포함됩니다. 주제를 조각으로 나눠 설명을 쓰고, 설명만 읽은 다른 에이전트가 질문을 풀어 본 뒤 또 다른 에이전트가 출처를 다시 확인합니다. 수업 하나에 에이전트가 보통 4개, 고칠 것이 있으면 7개 듭니다. 진도와 복습일은 `~/.local/share/study-explain`에 저장하며 `STUDY_HOME`으로 바꿀 수 있습니다.
 
 ## 업데이트와 제거
 

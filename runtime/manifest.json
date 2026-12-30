@@ -2,18 +2,6 @@
   "notion-worklog": [
     "assets/page.py"
   ],
-  "writing-harness": [
-    "assets/codex.mjs",
-    "assets/fig-check.py",
-    "assets/fm-kit.css",
-    "assets/harness.py",
-    "assets/mask-check.py",
-    "assets/revise-check.py",
-    "harness.js",
-    "references/figure-examples/steps.svg",
-    "references/figure-examples/time-flow.css",
-    "references/figure-examples/time-flow.svg"
-  ],
   "resume-harness": [
     "analyze.js",
     "assets/checks.py",
@@ -27,5 +15,22 @@
     "assets/settings.py",
     "assets/sources.py",
     "harness.js"
+  ],
+  "study-explain": [
+    "assets/codex.mjs",
+    "assets/study.py",
+    "harness.js"
+  ],
+  "writing-harness": [
+    "assets/codex.mjs",
+    "assets/fig-check.py",
+    "assets/fm-kit.css",
+    "assets/harness.py",
+    "assets/mask-check.py",
+    "assets/revise-check.py",
+    "harness.js",
+    "references/figure-examples/steps.svg",
+    "references/figure-examples/time-flow.css",
+    "references/figure-examples/time-flow.svg"
   ]
 }
