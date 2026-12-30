@@ -6,7 +6,9 @@
         시작 전에 서로 다른 글을 열 편까지 args.json에 등록한다. 기존 원고는 v1으로 남긴다.
   text <글>                 HTML의 태그·그림·목차를 뺀 본문 또는 Markdown 원문
   snapshot <글> <폴더>       내용이 바뀌었을 때만 v1, v2 … 로 남긴다
-  check <글> [--base <원고>]  검사 통과 0, 결함 1, 검사 불가 2. 비교 원고를 생략하면 Git HEAD를 찾는다
+  check <글> [--base <원고>] [--strict-mask]
+        검사 통과 0, 결함 1, 검사 불가 2. 비교 원고를 생략하면 Git HEAD를 찾는다.
+        원고에 있던 노출 의심 값은 경고만 한다. 비밀값, 조직 목록과 --strict-mask는 언제나 막는다
   figbase <글> <폴더>        그림을 고치기 전 HTML을 남긴다
   figs <글> <폴더>           그림 검사와 장면 모음. 종료 코드는 check와 같다
   log <결과 파일> <runDir>   단계별 로그와 점수 비교를 마크다운으로 쓴다
@@ -68,7 +70,17 @@ def git_root(folder):
     return Path(r.stdout.rstrip("\n")) if r.returncode == 0 else None
 
 
-def check(path, base):
+def mask_command(path, baseline=None):
+    cmd = [ASSETS / "mask-check.py", path, "--allow", (git_root(path.parent) or path.parent) / ".mask-allow"]
+    extra = Path.home() / ".config" / "blog-mask.txt"
+    if extra.is_file():
+        cmd.extend(["--extra", extra])
+    if baseline:
+        cmd.extend(["--baseline", baseline])
+    return cmd
+
+
+def check(path, base, strict_mask=False):
     p = Path(path).resolve()
     if not p.is_file():
         print("FAIL 글 파일이 없다:", path)
@@ -76,10 +88,7 @@ def check(path, base):
     if p.suffix.lower() not in HTML | MARKDOWN:
         print("FAIL Markdown과 HTML만 검사할 수 있다")
         return 2
-    mask = [ASSETS / "mask-check.py", p, "--allow", (git_root(p.parent) or p.parent) / ".mask-allow"]
-    extra = Path.home() / ".config" / "blog-mask.txt"
-    if extra.is_file():
-        mask.extend(["--extra", extra])
+    mask = mask_command(p, None if strict_mask else base)
     revise = [ASSETS / "revise-check.py", p]
     revise.extend(["--base-file", base] if base else ["--auto"])
     rc = 0
@@ -167,6 +176,15 @@ def init(a):
                 or (path.exists() and previous.exists() and path.samefile(previous))):
             sys.exit("같은 글번호 또는 경로를 다시 등록할 수 없다")
     data["posts"].append({k: v for k, v in post.items() if v})
+    if a.mode != "new":
+        # 풀 수 없는 노출 문제는 작업자를 부르기 전에 알린다.
+        r = subprocess.run([sys.executable, "-I", *mask_command(path, path)], capture_output=True, text=True)
+        if r.returncode or "[원문]" in r.stdout:
+            print(r.stdout.strip())
+        if r.returncode == 1 and not r.stderr:
+            sys.exit("원고에 비밀값이나 조직 목록의 값이 있어 등록하지 않았다. 자리표시자로 바꾼 뒤 다시 등록한다")
+        if r.returncode:
+            sys.exit("노출 검사를 실행하지 못했다: " + r.stderr.strip()[-300:])
     run.mkdir(parents=True, exist_ok=True, mode=0o700)
     folder = run / a.id
     if folder.is_symlink() or (folder / f"v1{path.suffix}").exists():
@@ -196,6 +214,38 @@ def issues_md(items):
     return "\n".join(f"{n}. **{i['severity']}** 「{i['quote']}」\n   - 문제: {i['problem']}\n   - 제안: {i['suggestion']}" for n, i in enumerate(items, 1)) or "지적 없음"
 
 
+def open_item(i):
+    """남은 항목은 단계에 따라 지적, 거절한 답, 그림 지적 가운데 하나다."""
+    if not isinstance(i, dict):
+        return f"- {i}"
+    if "action" in i:
+        return f"- **{'반영' if i['action'] == 'applied' else '거절'}** {i.get('issue', '')} → {i.get('reason', '')}"
+    where = f"그림 {i['figure']}" if "figure" in i else f"「{i.get('quote', '')}」"
+    return (f"- **{i.get('severity', '')}** {i.get('from', '')} {where}\n   - 문제와 근거: {i.get('problem', '')}"
+            f"\n   - 수정안: {i.get('suggestion', '')}")
+
+
+def summary_md(r):
+    out = [f"# 결과 요약\n\n- 상태: **{r['status']}**"]
+    if r.get("text"):
+        out.append(f"- 글: {r['text']}")
+    if r.get("why"):
+        out.append(f"- 이유: {r['why']}")
+    if r.get("note"):
+        out.append(f"- 참고: {r['note']}")
+    figures = r.get("figures") or {}
+    if figures:
+        out.append(f"- 그림: {figures['status']} {figures.get('why', '')}")
+    left = r.get("left") or []
+    for title, items in (("코드 블록에서 사람이 고칠 것", r.get("codeIssues")),
+                         ("거절했거나 다시 떨어진 항목", r.get("unfixed")),
+                         ("남은 지적", left if isinstance(left, list) else [left]),
+                         ("남은 그림 지적", figures.get("left"))):
+        if items:
+            out.append(f"\n## {title}\n\n" + "\n".join(map(open_item, items if isinstance(items, list) else [items])))
+    return "\n".join(out)
+
+
 def write_log(path, run):
     for r in result(path):
         d = Path(run) / r["id"]
@@ -203,10 +253,15 @@ def write_log(path, run):
             sys.exit("잘못된 결과 글번호 또는 폴더")
         d.mkdir(parents=True, exist_ok=True)
         w = lambda name, body: (d / name).write_text(body.strip() + "\n", encoding="utf-8")
+        w("0-summary.md", summary_md(r))
+        print(r["id"], r["status"], r.get("why", ""), "→", d)
+        if "mode" not in r:  # 실행 오류로 끝나 단계 기록이 없다
+            continue
         w("1-gen.md", f"# 1. 초안\n\n모드: {r['mode']}\n\n" + "\n\n".join(f"## {k}\n\n```json\n{json.dumps(r[k], ensure_ascii=False, indent=1)}\n```" for k in ("plan", "draft") if r.get(k)) if r.get("plan") or r.get("draft") else f"# 1. 초안\n\n모드: {r['mode']}. 이번 실행에서는 초안을 새로 쓰지 않았어요.")
         w("2-critique.md", "# 2. 비평\n\n" + "\n\n".join(f"## {c['who']}\n\n{c['verdict']}\n\n{issues_md(c['issues'])}" for c in r.get("critics") or [] if c))
         scores = [("1차", r["score1"])] if r.get("score1") else []
         scores += [(f"{x['n'] + 1}차", x["score"]) for x in r["rounds"]]
+        scores += [("남은 항목 고친 뒤", x["score"]) for x in r.get("light") or [] if x.get("score")]
         w("3-eval.md", "# 3. 평가\n\n" + (table(scores) if scores else "채점하지 못했어요.") + "".join(
             f"\n\n## {name} 항목별\n\n" + "\n".join(f"- {'✅' if i['pass'] and i['evidence'].strip() else '❌'} **{i['code']}** {i['reason']} 「{i['evidence']}」" for i in t.get("items") or []) for name, t in scores))
         w("4-refine.md", "# 4. 퇴고\n\n" + ("\n\n".join(
@@ -215,6 +270,7 @@ def write_log(path, run):
             + "\n\n재검: " + ("깨끗함" if x["check"]["clean"] else "남음") + "".join(f"\n- 더 고침: {k}" for k in x["check"]["fixedNow"]) + "".join(f"\n- 남음: {k}" for k in x["check"]["remaining"])
             + "\n\n국문학자 재독: " + (f"{x['reread']['verdict']}\n\n{issues_md(x['reread']['issues'])}" if x.get("reread") else "끝나지 않음") for x in r["rounds"]) or "퇴고까지 가지 않았어요.")
           + "".join("\n\n## 문장만 고치기 " + str(n) + "\n\n" + "\n".join(f"- {'반영' if k['action'] == 'applied' else '**거절**'}: {k['issue']} → {k['reason']}" for k in l["finish"]["decisions"])
+                    + ("\n\n재검: " + ("깨끗함" if l["check"]["clean"] else "남음") + "".join(f"\n- 더 고침: {k}" for k in l["check"]["fixedNow"]) + "".join(f"\n- 남음: {k}" for k in l["check"]["remaining"]) if l.get("check") else "")
                     + "\n\n국문학자 재독: " + (f"{l['reread']['verdict']}\n\n{issues_md(l['reread']['issues'])}" if l.get("reread") else "끝나지 않음") for n, l in enumerate(r.get("light") or [], 1))
           + ("\n\n## 마무리\n\n" + "\n".join(f"- {'반영' if k['action'] == 'applied' else '**거절**'}: {k['issue']} → {k['reason']}" for k in r["finish"]["decisions"]) if r.get("finish") else ""))
         f = r.get("figures")
@@ -223,7 +279,6 @@ def write_log(path, run):
               + ("\n\n## 글 단계에서 넘어온 지적\n\n" + "\n".join(f"- {k.get('from', '')}: {k['problem']}" for k in r["forFigures"]) if r.get("forFigures") else "")
               + ("\n\n## 넘어온 지적에 답한 것\n\n" + "\n".join(f"- {'반영' if k['action'] == 'applied' else '**거절**'}: {k['issue']} → {k['reason']}" for k in f["draw"]["handled"]) if (f.get("draw") or {}).get("handled") else "")
               + "".join(f"\n\n## {n}번째 검수\n\n{v['verdict']}\n\n" + ("\n".join(f"- **{k['severity']}** 그림 {k['figure']}: {k['problem']} → {k['suggestion']}" for k in v["issues"]) or "지적 없음") for n, v in enumerate(f.get("reviews") or [], 1)))
-        print(r["id"], r["status"], r.get("why", ""), "→", d)
         if scores:
             print(table(scores))
 
@@ -237,6 +292,7 @@ for n in ("text", "check"):
     s.add_argument("path")
     if n == "check":
         s.add_argument("--base", help="비교할 원고 파일")
+        s.add_argument("--strict-mask", action="store_true", help="원고에 있던 노출 의심 값도 막는다")
 for n, second in (("snapshot", "folder"), ("figbase", "folder"), ("figs", "folder"), ("log", "run")):
     s = sub.add_parser(n); s.add_argument("path"); s.add_argument(second)
 
@@ -246,6 +302,6 @@ if __name__ == "__main__":
     elif a.cmd == "snapshot": print(snapshot(a.path, a.folder))
     elif a.cmd == "figbase": print(figbase(a.path, a.folder))
     elif a.cmd == "figs": sys.exit(figs(a.path, a.folder))
-    elif a.cmd == "check": sys.exit(check(a.path, a.base))
+    elif a.cmd == "check": sys.exit(check(a.path, a.base, a.strict_mask))
     elif a.cmd == "init": init(a)
     else: write_log(a.path, a.run)

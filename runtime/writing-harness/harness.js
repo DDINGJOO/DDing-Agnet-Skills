@@ -28,12 +28,13 @@ for (const p of posts) {
 
 const str = { type: 'string' }, bool = { type: 'boolean' }, list = items => ({ type: 'array', items })
 const obj = (properties, required = Object.keys(properties)) => ({ type: 'object', properties, required })
-const ISSUE = obj({ quote: str, problem: str, suggestion: str, severity: { type: 'string', enum: ['must', 'should', 'nit'] }, inFigure: { ...bool, description: '고칠 글자가 <svg> 안에 있으면 true. 캡션과 본문은 false' } })
+const ISSUE = obj({ quote: str, problem: str, suggestion: str, severity: { type: 'string', enum: ['must', 'should', 'nit'] }, inFigure: { ...bool, description: '고칠 글자가 <svg> 안에 있으면 true. 캡션과 본문은 false' }, inCode: { ...bool, description: '고칠 글자가 코드 블록(코드 울타리, <pre>) 안에 있으면 true. 문장 속 code 표기는 false' } })
 const REVIEW = obj({ verdict: { ...str, description: '두 문장 이내의 솔직한 총평' }, issues: list(ISSUE) })
 const PLAN = obj({ question: str, reader: str, outline: list(str), claims: list(obj({ claim: str, source: str, quote: str })), missing: { ...list(str), description: '근거를 못 찾아 쓸 수 없는 것' }, enough: { ...bool, description: '제목의 질문에 근거를 대고 답할 수 있는가' } })
 const DRAFT = obj({ checksPass: bool, factErrors: list(str), notes: str })
+const ANSWER = obj({ decisions: list(obj({ n: { type: 'integer', description: '답하는 지적의 번호 n' }, issue: str, action: { type: 'string', enum: ['applied', 'rejected'] }, reason: str })), checksPass: bool })
 const FIX = obj({ decisions: list(obj({ issue: str, action: { type: 'string', enum: ['applied', 'rejected'] }, reason: str })), checksPass: bool })
-const CLEAN = obj({ clean: bool, fixedNow: list(str), remaining: { ...list(str), description: '본문·캡션·표에 남은 문제' }, forFigures: { ...list(str), description: '<svg> 안의 글자라 그림 단계에서 고칠 것. 그림 번호와 바꿀 글자를 적는다' }, checksPass: bool })
+const CLEAN = obj({ clean: bool, fixedNow: list(str), remaining: { ...list(str), description: '본문·캡션·표에 남은 문제' }, forFigures: { ...list(str), description: '<svg> 안의 글자라 그림 단계에서 고칠 것. 그림 번호와 바꿀 글자를 적는다' }, codeIssues: { ...list(obj({ quote: str, problem: str, suggestion: str, severity: { type: 'string', enum: ['must', 'should', 'nit'] } })), description: '코드 블록 안의 틀린 값. 고치지 않고 사람에게 넘긴다. problem 에 근거의 위치와 원문, suggestion 에 바꿀 값을 적는다' }, checksPass: bool })
 const DRAW = obj({ figures: list(obj({ n: { type: 'integer' }, point: { ...str, description: '독자가 알아야 할 것 한 문장' }, motion: str, textChanges: list(str), isNew: bool })), handled: { ...list(obj({ issue: str, action: { type: 'string', enum: ['applied', 'rejected'] }, reason: str })), description: '글 단계에서 넘어온 지적마다 답한 것' }, proseChanges: list(str), checksPass: bool, sheetsViewed: bool, warnings: list(str) })
 const FIG_REVIEW = obj({ verdict: str, issues: list(obj({ figure: { type: 'integer' }, problem: str, suggestion: str, severity: { type: 'string', enum: ['must', 'should', 'nit'] } })), checksPass: bool, sheetsViewed: bool })
 const CODES = ['S', 'E', 'W', 'O'].flatMap(a => [1, 2, 3, 4, 5].map(n => a + n))
@@ -55,7 +56,8 @@ const KEEP = p => `파일 이름, 절 번호와 참조, 링크 대상, 숫자와
   : '머리말 메타데이터, 코드 블록, 표와 이미지의 Markdown 문법을 보존한다.'}
 문자열을 바꾸기 전에 고칠 위치가 정확히 한 곳인지 확인한다.`
 const OWN = '글쓴이가 하지 않은 말을 만들지 않는다. 원문과 근거에 없는 짐작·감상·경험은 「제 짐작이에요」라고 밝혀도 넣지 않는다.'
-const AFTER = (p, firstDraft = false) => `끝나면 ${tool} check ${quote(p.path)}${firstDraft ? '' : ' --base ' + quote(original(p))} 를 돌리고 ${snapshot(p)} 로 지금 글을 남긴다. 검사가 실패하거나 실행되지 않았으면 checksPass 는 false 다.`
+// 새 글의 v1 은 우리가 쓴 초안이라 노출 값을 봐줄 원문이 아니다.
+const AFTER = (p, firstDraft = false) => `끝나면 ${tool} check ${quote(p.path)}${firstDraft ? '' : ' --base ' + quote(original(p)) + (p.mode === 'new' ? ' --strict-mask' : '')} 를 돌리고 ${snapshot(p)} 로 지금 글을 남긴다. 검사가 실패하거나 실행되지 않았으면 checksPass 는 false 다.`
 const BLIND = (p, but = '') => `읽기만 한다. ${runDir}/${p.id}/ 의 파일은 ${but}열지 않는다. 앞선 검사 결과나 몇 번째 원고인지 알려고 하지 않는다.`
 // 있던 글을 다시 쓰면 문장은 좋아져도 조건이나 한계가 빠질 수 있다. 뜻을 보는 두 역할만 고치기 전 글과 비교한다.
 const COMPARE = p => p.mode !== 'revise' ? '' : `
@@ -95,7 +97,7 @@ must 는 누가 봐도 번역체이거나 비문인 것, should 는 읽다가 �
 글 전체를 본다: 독자가 제목에서 기대한 답을 얻는가, 논리가 건너뛰거나 앞뒤가 부딪치는 곳, 근거 없이 단정한 곳, 설명 없이 나온 용어, 빼도 되거나 자리가 잘못된 절.
 약점을 개수 제한 없이 찾은 대로 모두, 심각한 것부터 적는다. 독자를 틀리게 하거나 글의 목적을 무너뜨리면 must, 아쉬우면 should, 취향이면 nit 이다.`,
 }
-const TAIL = '지적마다 원문을 그대로 인용한다. 고칠 글자가 <svg> 안에 있으면 inFigure 를 true 로 적는다. 개수를 채우려고 멀쩡한 곳을 고르지 않는다. 글 파일은 고치지 않는다.'
+const TAIL = '지적마다 원문을 그대로 인용한다. 고칠 글자가 <svg> 안에 있으면 inFigure 를, 코드 블록 안에 있으면 inCode 를 true 로 적는다. 코드 블록의 틀린 값은 아무도 고치지 않고 사람에게 넘기니 problem 에 근거의 위치와 원문을, suggestion 에 바꿀 값을 적는다. 개수를 채우려고 멀쩡한 곳을 고르지 않는다. 글 파일은 고치지 않는다.'
 const critique = p => parallel(Object.entries(ROLES).map(([who, prompt]) => () =>
   agent(`${base(p)}\n\n${prompt(p)}\n${TAIL}`, { label: `${who} ${p.id}`, phase: '비평', schema: REVIEW }).then(r => r && { who, ...r })))
 
@@ -114,15 +116,19 @@ const tally = r => {
   return { valid, axis, sum: valid ? Object.values(axis).reduce((a, b) => a + b, 0) : null, pass: valid && Object.values(axis).every(v => v >= 4), failed: items.filter(i => !i.pass || !i.evidence.trim()) }
 }
 
+// 지적마다 번호를 붙여 보내고 답도 번호로 받는다. 개수만 세면 어느 지적에 답이 없는지 알 수 없다.
+const numbered = issues => issues.map((i, k) => ({ ...i, n: k + 1 }))
+const unanswered = (issues, fix) => { const seen = new Set(fix.decisions.map(d => d.n)); return issues.filter((_, k) => !seen.has(k + 1)) }
+const isMust = i => i.severity === 'must'
 const refine = (p, issues, round) => agent(`${base(p)}
 ${VOICE}
 
 너는 지적을 반영하는 퇴고 에이전트다. ${KEEP(p)}
-지적 ${issues.length}건: ${JSON.stringify(issues)}
-하나도 빠뜨리지 않고 applied 나 rejected 로 답한다. 지적이 틀렸으면 고치지 말고 근거와 함께 거절한다. 근거가 없어서 못 채우는 항목은 지어내지 말고 거절한다. 두 지적이 부딪치면 사실이 문장보다 먼저다. 지적받은 자리만 갈아 끼우지 말고 앞뒤 문장까지 이어 읽으며 고친다.
+지적 ${issues.length}건: ${JSON.stringify(numbered(issues))}
+하나도 빠뜨리지 않고 지적의 번호 n 마다 applied 나 rejected 로 답한다. 지적이 틀렸으면 고치지 말고 근거와 함께 거절한다. 근거가 없어서 못 채우는 항목은 지어내지 말고 거절한다. 두 지적이 부딪치면 사실이 문장보다 먼저다. 지적받은 자리만 갈아 끼우지 말고 앞뒤 문장까지 이어 읽으며 고친다.
 ${OWN}
 독자에게 필요한 설명이면 글이 길어져도 된다. 다만 앞에서 한 말을 되풀이하는 문장은 뺀다.
-${AFTER(p)}`, { label: `퇴고 ${p.id} ${round}`, phase: '퇴고', schema: FIX })
+${AFTER(p)}`, { label: `퇴고 ${p.id} ${round}`, phase: '퇴고', schema: ANSWER })
 
 const recheck = (p, musts, fix) => agent(`${base(p)}
 ${VOICE}
@@ -132,7 +138,7 @@ ${VOICE}
 must: ${JSON.stringify(musts)}
 거절한 것: ${JSON.stringify((fix?.decisions || []).filter(d => d.action === 'rejected'))}
 ${OWN} 이미 들어가 있으면 지운다.
-남은 문제는 근거를 확인한 것만 직접 고친다. 확신이 없으면 고치지 말고 remaining 에 적는다. <svg> 안의 글자는 여기서 못 고치니 remaining 이 아니라 forFigures 에 적고, 그것만 남았으면 clean 은 true 다. 본문에 must 가 하나라도 남았으면 clean 은 false 다. ${AFTER(p)}`,
+남은 문제는 근거를 확인한 것만 직접 고친다. 확신이 없으면 고치지 말고 remaining 에 적는다. <svg> 안의 글자는 여기서 못 고치니 remaining 이 아니라 forFigures 에 적고, 그것만 남았으면 clean 은 true 다. 코드 블록 안의 틀린 값도 고치지 말고 codeIssues 에만 적는다. 본문에 must 가 하나라도 남았으면 clean 은 false 다. ${AFTER(p)}`,
   { label: `재검 ${p.id}`, phase: '재검', schema: CLEAN })
 
 // 퇴고와 재검에서 새로 생긴 문장은 아무도 처음 보는 눈으로 읽지 않았다. 국문학자가 고친 글만 다시 읽는다.
@@ -143,24 +149,40 @@ const finish = (p, left) => agent(`${base(p)}
 ${VOICE}
 
 너는 통과한 글의 문장을 마지막으로 다듬는 편집자다. ${KEEP(p)}
-국문학자가 마지막으로 읽고 남긴 지적: ${typeof left === 'string' ? left + ' 파일에 있다. 먼저 읽는다' : JSON.stringify(left)}
-하나도 빠뜨리지 않고 applied 나 rejected 로 답한다. must 와 should 는 고치고 nit 은 더 나아질 때만 받는다. 제안 문장을 그대로 붙이지 말고 앞뒤와 이어 읽는다. 제안이 사실·조건·말의 세기를 바꾸면 뜻을 지키는 다른 문장으로 고친다. 같은 내용이 요약·표·캡션에 있으면 함께 맞춘다. 지적받지 않은 문장은 건드리지 않는다. svg 안의 글자는 그림 단계의 몫이다.
+국문학자가 마지막으로 읽고 남긴 지적: ${typeof left === 'string' ? left + ' 파일에 있다. 먼저 읽고 적힌 순서대로 1부터 번호 n 을 매긴다' : JSON.stringify(numbered(left))}
+하나도 빠뜨리지 않고 지적의 번호 n 마다 applied 나 rejected 로 답한다. must 와 should 는 고치고 nit 은 더 나아질 때만 받는다. 제안 문장을 그대로 붙이지 말고 앞뒤와 이어 읽는다. 제안이 사실·조건·말의 세기를 바꾸면 뜻을 지키는 다른 문장으로 고친다. 같은 내용이 요약·표·캡션에 있으면 함께 맞춘다. 지적받지 않은 문장은 건드리지 않는다. svg 안의 글자는 그림 단계의 몫이다.
 ${OWN}
-${AFTER(p)}`, { label: `마무리 ${p.id}`, phase: '재검', schema: FIX })
+${AFTER(p)}`, { label: `마무리 ${p.id}`, phase: '재검', schema: ANSWER })
 const polish = async (p, done, left) => {
   if (typeof left !== 'string' && !left.some(i => i.severity !== 'nit')) return { ...done, left }
   const f = await finish(p, left)
   if (!f) return { ...done, status: 'stopped', left, why: '마무리가 끝나지 않았다' }
   const out = { ...done, finish: f, left: f.decisions.filter(d => d.action === 'rejected') }
+  if (typeof left === 'string') out.note = '파일로 받은 지적은 하나도 빠짐없이 답했는지 코드로 확인하지 못했다'
+  else {
+    const open = unanswered(left, f).filter(isMust)
+    if (open.length) return { ...out, status: 'needs-human', left: open, why: '마무리에서 답하지 않은 must 가 있다' }
+  }
   return f.checksPass ? out : { ...out, status: 'needs-human', why: '마무리한 글이 기계 검사에서 떨어졌다' }
 }
 // 점수와 재검을 이미 통과했는데 문장만 걸리면 한 바퀴를 다 돌지 않는다. 그 문장만 고치고 국문학자만 다시 읽는다.
 // <svg> 안의 글자는 글 단계에서 못 고친다. 글을 막지 않게 떼어 그림 단계로 넘긴다.
+// 코드 블록은 보존 구역이라 여기서 못 고친다. 근거와 수정안을 결과에 모아 사람에게 넘긴다.
+const noteCode = (log_, from, issues) => {
+  const rank = i => ['nit', 'should', 'must'].indexOf(i.severity)
+  for (const i of issues) {
+    const k = log_.codeIssues.findIndex(c => c.quote === i.quote && c.suggestion === i.suggestion)
+    if (k < 0) log_.codeIssues.push({ from, ...i })
+    else if (rank(i) > rank(log_.codeIssues[k])) log_.codeIssues[k] = { from, ...i } // 같은 오류면 더 무거운 판정과 그 근거를 남긴다
+  }
+}
+const codeOnly = issues => issues.filter(i => i.inCode && !i.inFigure)
 const textOnly = (log_, from, issues) => {
   log_.forFigures.push(...issues.filter(i => i.inFigure).map(i => ({ from, ...i })))
-  return issues.filter(i => !i.inFigure)
+  noteCode(log_, from, codeOnly(issues))
+  return issues.filter(i => !i.inFigure && !i.inCode)
 }
-// 채점에서 떨어진 항목 중 문장(W)이 아닌 것은 facts 로 온다. 사실이나 설명을 고쳐야 하니 첫 번에는 퇴고 담당이 고치고 재검 담당이 근거와 맞춰 본다.
+// 채점에서 떨어진 항목 중 문장(W)이 아닌 것은 facts 로 온다. 사실이나 설명을 고쳐야 하니 첫 번에는 퇴고 담당이 고치고 재검 담당이 근거와 맞춰 본 뒤 새 평가자가 다시 채점한다.
 const cleared = check => check.clean && check.checksPass && check.remaining.length === 0
 const lightRound = async (p, log_, issues, facts = []) => {
   log_.light = []
@@ -171,19 +193,31 @@ const lightRound = async (p, log_, issues, facts = []) => {
     const fix = withFacts ? await refine(p, issues, '남은 항목') : await finish(p, issues)
     if (!fix) return { ...log_, left: issues, why: '문장 고치기가 끝나지 않았다' }
     if (!fix.checksPass) return { ...log_, status: 'needs-human', finish: fix, left: issues, why: '문장을 고친 글이 기계 검사에서 떨어졌다' }
-    const step = { finish: fix }
+    const open = unanswered(issues, fix), openMusts = open.filter(isMust)
+    const step = { finish: fix, unanswered: open.length }
     log_.light.push(step)
     if (withFacts) {
       log_.unfixed = fix.decisions.filter(d => d.action === 'rejected')
-      step.unanswered = Math.max(0, issues.length - fix.decisions.length)
       const check = step.check = await recheck(p, issues.filter(i => i.severity === 'must'), fix)
       if (!check) return { ...log_, left: issues, why: '남은 항목을 고친 뒤 재검이 끝나지 않았다' }
+      noteCode(log_, '재검', check.codeIssues || [])
       log_.forFigures.push(...(check.forFigures || []).map(problem => ({ from: '재검', problem })))
       if (!cleared(check)) return { ...log_, status: 'needs-human', why: '채점에서 떨어진 항목을 고친 뒤에도 재검에 걸렸다', left: check.remaining.map(problem => ({ from: '재검', quote: '', problem, suggestion: '근거를 확인하고 고친다', severity: 'must' })) }
+      if (openMusts.length) return { ...log_, status: 'needs-human', why: '채점에서 떨어진 항목을 고칠 때 답하지 않은 must 가 있다', left: openMusts }
     }
-    const again = step.reread = await reread(p)
+    const [raw, again] = withFacts ? await parallel([() => score(p, '재검'), () => reread(p)]) : [null, await reread(p)]
+    step.reread = again
     if (!again) return { ...log_, left: issues, why: '문장을 고친 뒤 국문학자 재독이 끝나지 않았다' }
     const text = textOnly(log_, '국문학자 재독', again.issues)
+    if (withFacts) {
+      step.score = { ...tally(raw), items: raw?.items }
+      if (!step.score.valid) return { ...log_, left: text, why: '남은 항목을 고친 뒤 재채점이 끝나지 않았다' }
+      const failed = fromScore(step.score)
+      if (!step.score.pass || failed.some(isMust)) return { ...log_, status: 'needs-human', why: '남은 항목을 고친 뒤 다시 채점했더니 통과하지 못했다', left: [...text, ...failed] }
+      text.push(...failed.filter(i => i.problem.startsWith('W')))
+      log_.unfixed.push(...failed.filter(i => !i.problem.startsWith('W')))
+    }
+    text.push(...openMusts)
     log(`${p.id} ${withFacts ? '남은 항목까지' : '문장만'} ${k}번 고침 · 재독 must ${text.filter(i => i.severity === 'must').length}`)
     if (!text.some(i => i.severity === 'must')) return polish(p, { ...log_, status: 'pass' }, text)
     issues = text
@@ -238,14 +272,18 @@ const SHOULD_LIMIT = 5 // 재독에서 걸리는 문장이 이보다 많으면, 
 const run = async p => {
   const done = await runText(p)
   if (done.status !== 'pass') return done
-  done.figures = await figures(p, p.forFigures || done.forFigures)
-  if (['pass', 'skipped'].includes(done.figures.status)) return done
+  // 따로 받은 그림 지적이 있어도 글 단계에서 나온 것을 버리지 않는다.
+  const given = typeof p.forFigures === 'string' && done.forFigures.length ? [{ problem: `${p.forFigures} 파일에 적힌 지적도 먼저 읽고 모두 다룬다` }] : p.forFigures || []
+  done.figures = await figures(p, typeof given === 'string' ? given : [...done.forFigures, ...given])
+  if (['pass', 'skipped'].includes(done.figures.status)) {
+    return done.codeIssues.some(isMust) ? { ...done, status: 'needs-human', text: 'pass', why: '글은 통과했고 코드 블록에 사람이 고칠 값이 남았다' } : done
+  }
   return { ...done, status: done.figures.status, text: 'pass', why: `글은 통과했고 그림에서 멈췄다: ${done.figures.why}` }
 }
 const runText = async p => {
-  const log_ = { id: p.id, mode: p.mode, status: 'stopped', rounds: [], forFigures: [] }
+  const log_ = { id: p.id, mode: p.mode, status: 'stopped', rounds: [], forFigures: [], codeIssues: [] }
   const stop = why => ({ ...log_, why })
-  if (p.mode === 'figures') return p.left ? polish(p, { ...log_, status: 'pass' }, p.left) : { ...log_, status: 'pass' }
+  if (p.mode === 'figures') return p.left ? polish(p, { ...log_, status: 'pass' }, typeof p.left === 'string' ? p.left : textOnly(log_, '남은 지적', p.left)) : { ...log_, status: 'pass' }
   if (p.mode === 'new') {
     log_.plan = await plan(p)
     if (!log_.plan) return stop('재료 단계가 끝나지 않았다')
@@ -259,6 +297,7 @@ const runText = async p => {
     if (!log_.draft) return stop('초안 단계가 끝나지 않았다')
   }
   const [critics, first] = await parallel([() => critique(p), () => score(p, '채점')])
+  for (const c of critics || []) if (c) noteCode(log_, c.who, codeOnly(c.issues)) // 여기서 멈춰도 남긴다
   log_.critics = critics; log_.score1 = { ...tally(first), items: first?.items }
   const missing = Object.keys(ROLES).filter(w => !(critics || []).some(c => c?.who === w))
   if (missing.length) return stop(`비평이 빠졌다: ${missing.join(', ')}`)
@@ -270,25 +309,27 @@ const runText = async p => {
   for (let n = 1; n <= maxRounds; n++) {
     const fix = await refine(p, issues, n)
     if (!fix) return stop(`${n}차 퇴고가 끝나지 않았다`)
-    const check = await recheck(p, issues.filter(i => i.severity === 'must'), fix)
+    const open = unanswered(issues, fix), openMusts = open.filter(isMust)
+    const check = await recheck(p, issues.filter(isMust), fix)
     if (!check) return stop(`${n}차 재검이 끝나지 않았다`)
+    noteCode(log_, '재검', check.codeIssues || [])
     // 재검 담당이 글을 고칠 수 있으므로 두 사람은 재검이 끝난 뒤에 읽는다
     const [raw, again] = await parallel([() => score(p, '재검'), () => reread(p)])
     const now = { ...tally(raw), items: raw?.items }
-    log_.rounds.push({ n, given: issues.length, unanswered: Math.max(0, issues.length - fix.decisions.length), fix, check, score: now, reread: again })
+    log_.rounds.push({ n, given: issues.length, unanswered: open.length, fix, check, score: now, reread: again })
     if (!now.valid) return stop(`${n}차 재채점이 끝나지 않았다`)
     if (!again) return stop(`${n}차 국문학자 재독이 끝나지 않았다`)
     const text = textOnly(log_, '국문학자 재독', again.issues), count = v => text.filter(i => i.severity === v).length
     log_.forFigures.push(...(check.forFigures || []).map(problem => ({ from: '재검', problem })))
     log(`${p.id} ${n + 1}차 ${now.sum}/20 · 재검 ${check.clean ? '깨끗함' : '남음'} · 재독 must ${count('must')} should ${count('should')}`)
-    if (now.pass && cleared(check)) {
+    if (now.pass && cleared(check) && !openMusts.length) {
       // 통과한 점수에도 떨어진 항목은 남는다. 문장 항목(W)은 문장과 함께 고치고, 나머지는 고친 뒤 재검까지 받는다.
       const [w, rest] = [f => f.code[0] === 'W', f => f.code[0] !== 'W'].map(k => fromScore({ failed: now.failed.filter(k) }))
       const left = [...text, ...w]
       if (!rest.length && !count('must') && (count('should') <= SHOULD_LIMIT || n === maxRounds)) return polish(p, { ...log_, status: 'pass' }, left)
       return lightRound(p, log_, left, rest)
     }
-    issues = [...text.map(i => ({ from: '국문학자 재독', ...i })), ...fromScore(now), ...check.remaining.map(r => ({ from: '재검', quote: '', problem: r, suggestion: '근거를 확인하고 고친다', severity: 'must' }))]
+    issues = [...openMusts, ...text.map(i => ({ from: '국문학자 재독', ...i })), ...fromScore(now), ...check.remaining.map(r => ({ from: '재검', quote: '', problem: r, suggestion: '근거를 확인하고 고친다', severity: 'must' }))]
     if (n > 1 && !now.pass && now.sum <= prev.sum) return { ...log_, status: 'needs-human', why: '한 바퀴 더 돌아도 점수가 오르지 않았다', left: issues }
     prev = now
   }

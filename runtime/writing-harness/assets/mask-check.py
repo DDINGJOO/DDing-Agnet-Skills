@@ -30,17 +30,23 @@ import re
 import subprocess
 import sys
 
+# 원문에 있었더라도 언제나 막는 비밀값. 나머지 일반 패턴은 --baseline 원문에 있던 값이면 경고만 한다.
+SECRETS = {"GitHub 토큰", "AWS 액세스 키", "Slack 토큰", "개인 키"}
+
 # 무설정으로 도는 일반 위험 패턴. 오탐이 있어도 사람이 판정하면 되므로 넓게 잡는다.
 GENERIC = [
     # 앞뒤가 영숫자면 더 긴 토큰(해시 등)의 일부이므로 ID 로 보지 않는다. ARN 처럼 기호로 둘러싸이면 잡는다
     ("AWS 계정 ID(12자리)", r"(?<![0-9A-Za-z])\d{12}(?![0-9A-Za-z])"),
     ("8자리 이상 연속 숫자(조직·저장소 ID 가능)", r"(?<![0-9A-Za-z])\d{8,}(?![0-9A-Za-z])"),
-    ("GitHub 토큰", r"\bgh[pousr]_[A-Za-z0-9]{16,}"),
-    ("AWS 액세스 키", r"\bAKIA[0-9A-Z]{16}\b"),
+    ("GitHub 토큰", r"(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,})"),
+    ("AWS 액세스 키", r"(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Za-z0-9])"),
+    ("Slack 토큰", r"(?<![A-Za-z0-9])xox[a-z]-[A-Za-z0-9-]{10,}"),
+    ("개인 키", r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"),
     ("이메일", r"\b[\w.+-]+@[\w-]+\.[\w.]{2,}\b"),
     ("S3 버킷 ARN", r"arn:aws:s3:::[\w.-]+"),
-    ("사설 IP", r"\b(?:10|172|192)\.\d{1,3}\.\d{1,3}\.\d{1,3}\b"),
-    ("내부 URL(notion/atlassian/slack)", r"https?://[\w.-]*(?:notion|atlassian|slack)[\w./?=-]*"),
+    ("사설 IP", r"(?<![0-9A-Za-z_])(?:10|172|192)\.\d{1,3}\.\d{1,3}\.\d{1,3}(?![0-9A-Za-z_])"),
+    # 괄호는 값을 찾는 자리다. 뒤에 이어지는 주소까지 읽어야 서로 다른 문서를 구분한다. 붙어 있는 다음 주소는 따로 찾는다.
+    ("내부 URL(notion/atlassian/slack)", r"(https?://[\w.-]*(?:notion|atlassian|slack)[\w./?=-]*)(?:(?!https?://)[^\s<>\"'`])*"),
 ]
 
 
@@ -88,10 +94,45 @@ def git_sources(staged):
             yield p, None
 
 
-def scan(text, extra, allow):
+PARTICLES = r"(?:에서|에게|으로|부터|까지|처럼|보다|이다|은|는|이|가|을|를|에|의|로|과|와|도|만)+"
+MARKS = ".,;:!?=)]}*~|"
+
+
+def same(value):
+    """원문의 값과 견줄 모양. 붙은 한글 조사와 문장 부호만 떼고 나머지는 그대로 둔다."""
+    if "@" in value:
+        local, domain = value.lstrip(".+-").split("@", 1)
+        local = re.sub(r"^[가-힣]+(?=[A-Za-z0-9])", "", local)
+        return local + "@" + re.sub(r"(?<=[A-Za-z])[가-힣]+$", "", domain.rstrip("."))
+    return re.sub(rf"(?<=[A-Za-z0-9/)\]]){PARTICLES}[{re.escape(MARKS)}]*$", "", value).rstrip(MARKS)
+
+
+def values(pat, text, allow=frozenset()):
+    allowed = allow | {same(a) for a in allow}
+    for m in re.finditer(pat, text):
+        found = m[m.lastindex or 0]
+        if not {found, same(found), same(m[0])} & allowed:
+            yield same(m[0])
+
+
+def known_values(text):
+    """원문에 이미 있어서 경고만 할 값. 값 자체는 출력하지 않는다."""
+    return {(label, v) for label, pat in GENERIC if label not in SECRETS for v in values(pat, text)}
+
+
+def warnings(text, allow, known):
+    found = []
+    for label, pat in GENERIC:
+        count = sum((label, v) in known for v in values(pat, text, allow))
+        if count:
+            found.append(f"  [원문] {label} {count}회. 원문에 있던 값이라 경고만 한다. 발행 전 검사에서는 막는다")
+    return found
+
+
+def scan(text, extra, allow, known=frozenset()):
     hits = []
     for label, pat in GENERIC:
-        count = sum(m.group() not in allow for m in re.finditer(pat, text))
+        count = sum((label, v) not in known for v in values(pat, text, allow))
         if count:
             hits.append(f"  [일반] {label} {count}회")
     for index, (needle, _) in enumerate(extra, 1):
@@ -125,7 +166,10 @@ def main():
     ap.add_argument("--staged", action="store_true", help="스테이징된 내용과 경로를 검사한다")
     ap.add_argument("--all", action="store_true", help="추적 중인 전 파일과 경로를 검사한다")
     ap.add_argument("--allow", default=".mask-allow", help="[일반] 오탐 허용 목록")
+    ap.add_argument("--baseline", help="고치기 전 글. 여기 있던 [일반] 값은 경고만 한다(비밀값·조직 목록은 계속 막는다)")
     a = ap.parse_args()
+    if a.baseline and (a.staged or a.all):
+        ap.error("--baseline 은 파일을 검사할 때만 쓴다")
 
     extra = load_extra(a.extra) if a.extra else []
     allow = load_allow(a.allow)
@@ -135,11 +179,13 @@ def main():
     if not a.files:
         ap.error("파일을 주거나 --staged / --all 을 쓸 것")
 
+    known = known_values(open(a.baseline, encoding="utf-8").read()) if a.baseline else set()
     found_any = False
 
     for f in a.files:
         h = open(f, encoding="utf-8").read()
-        hits = scan(h, extra, allow)
+        hits = scan(h, extra, allow, known)
+        noted = warnings(h, allow, known)
         changed = h
         if a.apply:
             for needle, placeholder in extra:
@@ -149,8 +195,10 @@ def main():
         if hits:
             found_any = True
             print("\n".join(hits))
-        else:
+        elif not noted:
             print("  깨끗함")
+        if noted:
+            print("\n".join(noted))
 
         if a.apply and changed != h:
             open(f, "w", encoding="utf-8").write(changed)

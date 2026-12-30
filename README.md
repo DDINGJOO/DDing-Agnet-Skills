@@ -49,7 +49,7 @@ python3 scripts/skills.py status
 
 > 이번에는 결과를 반영해 퇴고하고 독립 검수와 재채점까지 해 줘. 발행하지 말고 작업 폴더와 결과를 남겨 줘.
 
-글 한 편에 여러 작업자가 필요하므로 먼저 한 편으로 시험해 보세요. `probe`는 읽기 전용이고 `review`는 원고를 수정합니다. 한 번에 10편까지 처리합니다. 결과는 실행 디렉터리의 `result.json`과 글별 Markdown 로그에 기록됩니다. [요청 배정과 재개 방법](skills/writing/writing-harness/references/codex.md)을 참고하세요. 실행 스크립트가 모델을 직접 호출하지는 않습니다. 필요한 작업자가 없으면 독립 검수는 미완료입니다.
+글 한 편에 여러 작업자가 필요하므로 먼저 한 편으로 시험해 보세요. `probe`는 읽기 전용이고 `review`는 원고를 수정합니다. 한 번에 10편까지 처리합니다. 결과는 실행 디렉터리의 `result.json`과 글별 Markdown 로그에 기록됩니다. 판정과 사람이 볼 항목은 글별 `0-summary.md`에 모입니다. [요청 배정과 재개 방법](skills/writing/writing-harness/references/codex.md)을 참고하세요. 실행 스크립트가 모델을 직접 호출하지는 않습니다. 필요한 작업자가 없으면 독립 검수는 미완료입니다.
 
 ## 업데이트와 제거
 
