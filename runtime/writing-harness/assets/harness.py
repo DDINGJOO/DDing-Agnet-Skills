@@ -4,7 +4,8 @@
   init <runDir> --id <글번호> --mode new|revise|review|figures|probe --post <경로>
                 [--topic …] [--evidence …]… [--note …] [--diagnosis …] [--no-figures]
         시작 전에 서로 다른 글을 열 편까지 args.json에 등록한다. 기존 원고는 v1으로 남긴다.
-  text <글>                 HTML의 태그·그림·목차를 뺀 본문 또는 Markdown 원문
+  text <글>                 HTML의 태그·그림·목차를 뺀 본문(대체 텍스트는 남긴다) 또는 Markdown 원문
+  code <글>                 코드 블록의 줄마다 「블록.줄」 위치를 붙여 보여준다
   snapshot <글> <폴더>       내용이 바뀌었을 때만 v1, v2 … 로 남긴다
   check <글> [--base <원고>] [--strict-mask]
         검사 통과 0, 결함 1, 검사 불가 2. 비교 원고를 생략하면 Git HEAD를 찾는다.
@@ -15,6 +16,7 @@
 """
 import argparse
 import html
+import importlib.util
 import json
 import re
 import shutil
@@ -31,17 +33,59 @@ ID = re.compile(r"[a-z][a-z0-9-]*")
 AXIS = {"S": "구조", "E": "근거", "W": "문장", "O": "고유성"}
 
 
+TAG = r"""<{}\b[^<>"']*(?:(?:"[^"]*"|'[^']*')[^<>"']*)*>"""
+
+
+def attr(tag, name):
+    for m in re.finditer(r"""([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))""", tag):
+        if m[1].lower() == name:
+            return " ".join((m[2] or m[3] or m[4] or "").split()).replace("<", "&lt;").replace(">", "&gt;")
+    return ""
+
+
+def svg_label(m):
+    """그림을 볼 수 없는 독자가 듣는 말도 사실 검사를 받아야 한다."""
+    head = re.match(TAG.format("svg"), m[0], re.I)
+    if not head or attr(head[0], "aria-hidden").lower() == "true":
+        return "[그림]"
+    label = attr(head[0], "aria-label") or " ".join(
+        " ".join(re.sub(r"<[^>]+>", "", t).split()) for _, t in re.findall(r"<(title|desc)\b[^>]*>(.*?)</\1>", m[0], re.S | re.I))
+    return f"\n[그림 대체 텍스트: {label}]\n" if label.strip() else "[그림]"
+
+
+def image_label(m):
+    tag = m[0]
+    label = attr(tag, "alt") if re.match(r"<img\b", tag, re.I) else attr(tag, "aria-label") if attr(tag, "role").lower() == "img" else ""
+    return f"\n[이미지 대체 텍스트: {label}]\n" if label else tag
+
+
 def text(path):
     s = Path(path).read_text(encoding="utf-8")
     if Path(path).suffix.lower() not in HTML:
         return s.strip()
     s = re.sub(r"<!--.*?-->|<(style|script|nav)\b.*?</\1>", "", s, flags=re.S | re.I)
-    s = re.sub(r"<svg\b.*?</svg>", "[그림]", s, flags=re.S | re.I)
+    s = re.sub(r"<svg\b.*?</svg>", svg_label, s, flags=re.S | re.I)
+    s = re.sub(TAG.format("[a-z][a-z0-9-]*"), image_label, s, flags=re.I)
     s = re.sub(r'<div class="obsv-series".*?</div>', "", s, flags=re.S)
     s = re.sub(r"<h[1-6]\b[^>]*>", "\n## ", s, flags=re.I)
-    s = re.sub(r"<(p|li|div|tr|br)\b[^>]*>", "\n", s, flags=re.I)
+    s = re.sub(r"<(p|li|div|tr|br|figcaption)\b[^>]*>", "\n", s, flags=re.I)
     s = html.unescape(re.sub(r"<[^>]+>", "", s))
     return re.sub(r"\n\s*\n+", "\n", s).strip()
+
+
+def code(path):
+    """퇴고 전후에 코드 블록과 그 순서가 같아야 하므로 위치는 실행 내내 바뀌지 않는다."""
+    spec = importlib.util.spec_from_file_location("revise_check", ASSETS / "revise-check.py")
+    checker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(checker)
+    p = Path(path)
+    source = p.read_text(encoding="utf-8")
+    if p.suffix.lower() in HTML:
+        blocks = [re.sub(r"<br\b[^>]*>\n?", "\n", b, flags=re.I) for _, b in checker.Article(source).code]
+        bodies = [html.unescape(re.sub(r"<[^>]+>", "", b)).removeprefix("\n").splitlines() for b in blocks]
+    else:
+        bodies = [body for _, body in checker.fences(source)[0]]
+    return "\n".join(f"{n}.{k}| {line}" for n, body in enumerate(bodies, 1) for k, line in enumerate(body, 1))
 
 
 def snapshot(path, folder):
@@ -220,9 +264,12 @@ def open_item(i):
         return f"- {i}"
     if "action" in i:
         return f"- **{'반영' if i['action'] == 'applied' else '거절'}** {i.get('issue', '')} → {i.get('reason', '')}"
-    where = f"그림 {i['figure']}" if "figure" in i else f"「{i.get('quote', '')}」"
+    where = f"그림 {i['figure']}" if "figure" in i else f"「{i['quote']}」" if i.get("quote") else ""
+    if re.fullmatch(r"\d+\.\d+", i.get("at") or ""):
+        where += " ({}번째 코드 블록 {}번째 줄)".format(*i["at"].split("."))
     return (f"- **{i.get('severity', '')}** {i.get('from', '')} {where}\n   - 문제와 근거: {i.get('problem', '')}"
-            f"\n   - 수정안: {i.get('suggestion', '')}")
+            f"\n   - 수정안: {i.get('suggestion', '')}"
+            + "".join(f"\n   - 같은 자리의 다른 의견({o.get('from', '')}, {o.get('severity', '')}): {o.get('problem', '')} → {o.get('suggestion', '')}" for o in i.get("others") or []))
 
 
 def summary_md(r):
@@ -237,10 +284,12 @@ def summary_md(r):
     if figures:
         out.append(f"- 그림: {figures['status']} {figures.get('why', '')}")
     left = r.get("left") or []
+    # 그림 단계에 닿지 못했거나 중간에 끊겼으면 넘기려던 지적을 아무도 처리하지 않았다.
+    waiting = figures.get("left") or (r.get("forFigures") if figures.get("status") != "pass" else None)
     for title, items in (("코드 블록에서 사람이 고칠 것", r.get("codeIssues")),
                          ("거절했거나 다시 떨어진 항목", r.get("unfixed")),
                          ("남은 지적", left if isinstance(left, list) else [left]),
-                         ("남은 그림 지적", figures.get("left"))):
+                         ("남은 그림 지적", waiting)):
         if items:
             out.append(f"\n## {title}\n\n" + "\n".join(map(open_item, items if isinstance(items, list) else [items])))
     return "\n".join(out)
@@ -287,7 +336,7 @@ ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDe
 sub = ap.add_subparsers(dest="cmd", required=True)
 s = sub.add_parser("init"); s.add_argument("run"); s.add_argument("--id", required=True); s.add_argument("--post", required=True)
 s.add_argument("--mode", required=True, choices=["new", "revise", "review", "figures", "probe"]); s.add_argument("--topic"); s.add_argument("--note"); s.add_argument("--diagnosis"); s.add_argument("--no-figures", action="store_true"); s.add_argument("--evidence", action="append", default=[])
-for n in ("text", "check"):
+for n in ("text", "code", "check"):
     s = sub.add_parser(n)
     s.add_argument("path")
     if n == "check":
@@ -299,6 +348,7 @@ for n, second in (("snapshot", "folder"), ("figbase", "folder"), ("figs", "folde
 if __name__ == "__main__":
     a = ap.parse_args()
     if a.cmd == "text": print(text(a.path))
+    elif a.cmd == "code": print(code(a.path))
     elif a.cmd == "snapshot": print(snapshot(a.path, a.folder))
     elif a.cmd == "figbase": print(figbase(a.path, a.folder))
     elif a.cmd == "figs": sys.exit(figs(a.path, a.folder))
