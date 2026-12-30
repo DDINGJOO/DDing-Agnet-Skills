@@ -1,4 +1,7 @@
 {
+  "notion-worklog": [
+    "assets/page.py"
+  ],
   "writing-harness": [
     "assets/codex.mjs",
     "assets/fig-check.py",
