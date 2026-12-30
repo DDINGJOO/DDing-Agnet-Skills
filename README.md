@@ -13,7 +13,7 @@ Codex와 Claude Code에서 함께 쓰는 한국어 스킬 모음입니다. 컴�
 | 발행 | [blog-publish](skills/publishing/blog-publish/SKILL.md) | 기존 티스토리 글을 수정하기 전에 본문과 공개 범위만 대조해 줘. |
 | 개발 | [change-delivery](skills/development/change-delivery/SKILL.md) | 이 이슈를 재현하고 코드를 고친 뒤 완료 조건별로 검증해 줘. |
 
-Codex에서는 `$evidence-writing`, Claude Code에서는 `/evidence-writing`처럼 이름을 지정할 수 있습니다. [같은 기록을 여러 형식으로 바꾸는 예시](examples/writing.md)도 참고하세요. 외부 서비스 계정, 업로더, 실험 환경은 포함하지 않습니다. 독립 검수에는 별도 검토자가 필요합니다.
+Codex에서는 `$evidence-writing`, Claude Code에서는 `/evidence-writing`처럼 이름을 지정할 수 있습니다. 외부 서비스 계정, 업로더, 실험 환경은 포함하지 않습니다. 독립 검수에는 별도 검토자가 필요합니다.
 
 ## 설치
 
@@ -67,5 +67,5 @@ python3 scripts/skills.py uninstall
 
 1. `skills/<분야>/<스킬 이름>/SKILL.md`에 작업 목적과 판단 기준을 적습니다. 폴더 이름은 소문자와 하이픈을 사용하고 스킬 이름은 모든 분야에서 고유해야 합니다. 머리말은 기존 예시처럼 `name`, `description` 두 줄을 사용합니다.
 2. 필요한 자료만 `references/*.md`에 넣고 본문에서 연결합니다. 화면 표시 설정은 선택 사항인 `agents/openai.yaml`에 넣습니다. 인증 정보, 내부 주소, 고객 데이터는 넣지 않습니다.
-3. 실제로 놓쳤던 사례를 익명화해 입력과 기대 동작으로 남깁니다. `python3 scripts/skills.py check`와 `python3 -m unittest discover -s tests -v`를 실행하고 실제 요청으로 결과를 확인합니다. 실행기 변경은 `node runtime/writing-harness/assets/dry-run.mjs`와 `node --test runtime/writing-harness/assets/codex.test.mjs`도 실행합니다.
+3. `python3 scripts/skills.py check`로 배포 형식을 확인하고 실제 요청으로 결과를 봅니다. 이 저장소에는 스킬과 실행 코드만 둡니다. 시험 코드와 예시는 올리지 않습니다.
 4. 변경을 검토한 뒤 `main`에 병합합니다. 이전 동작으로 복구하려면 해당 변경을 되돌리는 커밋을 병합합니다. 각 기기가 다음 동기화에서 받아 갑니다.

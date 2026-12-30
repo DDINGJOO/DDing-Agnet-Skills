@@ -41,7 +41,7 @@ function validate(value, schema, path) {
   }
 }
 
-// Like dry-run.mjs, load only the Workflow script installed beside this adapter.
+// Load only the Workflow script installed beside this adapter.
 const skill = realpathSync(new URL('../', import.meta.url))
 const source = readFileSync(new URL('../harness.js', import.meta.url), 'utf8')
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
