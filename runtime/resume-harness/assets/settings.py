@@ -8,8 +8,10 @@ from sources import read_sources
 
 ENV = "RESUME_HARNESS_CONFIG"
 DEFAULT = Path.home() / ".config" / "resume-harness" / "config.json"
-KEYS = {"output", "sources", "views", "private", "readOnly", "voiceSamples", "template", "browser"}
+KEYS = {"output", "sources", "views", "style", "private", "readOnly", "voiceSamples", "template", "browser"}
 VIEW_KEYS = {"name", "asks", "lead", "proof"}
+# 글의 형식. 첫째가 기본값이다. 평가자에게 알릴 말은 harness.js 의 STYLES 에 있다.
+STYLES = ("문장형", "개조식")
 
 # 설정에 views 가 없을 때 쓰는 시선. 설정에서는 이름만 적어 고르거나 네 값을 모두 적어 새로 만든다.
 VIEWS = [
@@ -59,6 +61,9 @@ class Settings:
         if lost:
             raise ValueError("설정에 적힌 파일이 없다: " + ", ".join(lost))
         self.views = self._views(data.get("views", [v["name"] for v in VIEWS]))
+        self.style = data.get("style", STYLES[0])
+        if self.style not in STYLES:
+            raise ValueError(f"style 은 {', '.join(STYLES)} 중 하나다: {self.style}")
         self.sources = read_sources(data.get("sources"), self._path)
         private = known_keys(data.get("private", {}), {"words", "patterns"}, "private")
         words = [re.escape(w) for w in strings(private.get("words", []), "private.words")]

@@ -14,6 +14,7 @@
     { "kind": "other", "name": "발표 자료", "places": ["~/talks"], "note": "발표 자료의 발표자 메모까지 읽는다." }
   ],
   "views": ["Platform", "SRE", { "name": "Data", "asks": "지표를 믿고 결정하게 됐는가", "lead": "지표를 보던 사람", "proof": "정합성, 지연, 재처리" }],
+  "style": "개조식",
   "private": { "words": ["빼기로 한 낱말"], "patterns": ["example\\.internal"] },
   "readOnly": ["~/resume/final"],
   "voiceSamples": ["~/resume/my-voice.md"],
@@ -26,6 +27,7 @@
 | `output` | 프로젝트 폴더를 둘 곳. 없으면 `init`에 `--post`와 `--evidence`를 준다 |
 | `sources` | 조사원 한 명이 맡을 출처. 없으면 노션, 글과 저장소, 예전 이력서 셋이 있고, `--hint`를 주지 않은 출처는 보지 못한 곳으로 남는다 |
 | `views` | 볼 시선. 기본 시선 Platform, Product, DevOps, SRE는 이름만 적고 새 시선은 네 값을 모두 적는다. 없으면 기본 네 시선이다 |
+| `style` | 글의 형식. `문장형`이나 `개조식`. 없으면 문장형이고, 글마다 `init --style`로 바꿀 수 있다 |
 | `private` | 글에 있으면 검사가 실패하는 말. 비밀값, 직원 수, 건수 단가, 금액, `#123` 같은 번호, IP 주소는 적지 않아도 막는다 |
 | `readOnly` | 저장과 등록을 막을 파일이나 폴더. 작업자에게도 고치지 말라고 알린다. 파일 권한을 바꾸지는 않는다 |
 | `voiceSamples` | 본인이 쓴 문장을 모은 텍스트 파일. 없으면 말투 기준의 가상 예문만 쓴다 |
