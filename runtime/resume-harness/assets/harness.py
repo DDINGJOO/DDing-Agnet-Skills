@@ -4,7 +4,7 @@
   config                               읽은 설정을 점검하고 출처와 시선을 보여 준다
   analyze <runDir> --id <번호> --name <프로젝트> [--source <출처>]… [--hint <출처>=<볼 곳>]… [--known <사실.md>] [--note …]
         분석할 프로젝트를 <runDir>/analyze-args.json 에 등록한다
-  init <runDir> --id <번호> --mode new|revise|review|probe --view <시선> [--project <이름>] [--post <글.html>]
+  init <runDir> --id <번호> --mode new|revise|review|probe --view <시선> [--style 문장형|개조식] [--project <이름>] [--post <글.html>]
        [--evidence <사실.md>]… [--topic …] [--template …] [--note …] [--diagnosis …]
         글을 <runDir>/work/ 로 복사해 args.json 에 등록한다. 원본은 save 를 부를 때까지 바뀌지 않는다
   text <글>                            태그·그림을 뺀 본문
@@ -26,7 +26,7 @@ import report
 import run
 from checks import check
 from page import Page
-from settings import Settings
+from settings import STYLES, Settings
 
 
 def show(settings):
@@ -35,6 +35,7 @@ def show(settings):
     for s in settings.sources:
         print("출처", s.name, "" if s.request()["ready"] else "(볼 곳 없음: --hint 로 주지 않으면 보지 않는다)")
     print("시선", ", ".join(v["name"] for v in settings.views))
+    print("형식", settings.style)
     print("읽기 전용", len(settings.read_only), "· 문체 예문", len(settings.samples), "· 걸러 낼 비공개 패턴", len(settings.private))
 
 
@@ -56,8 +57,10 @@ def parser():
 
     command("config")
     command("analyze", "run", required=("id", "name"), optional=("known", "note"), many=("source", "hint"))
-    command("init", "run", required=("id", "view"), optional=("project", "post", "topic", "template", "note", "diagnosis"),
-            many=("evidence",)).add_argument("--mode", required=True, choices=run.MODES)
+    init = command("init", "run", required=("id", "view"), optional=("project", "post", "topic", "template", "note", "diagnosis"),
+                   many=("evidence",))
+    init.add_argument("--mode", required=True, choices=run.MODES)
+    init.add_argument("--style", choices=STYLES, help="글의 형식. 없으면 설정의 style 을 쓴다")
     command("text", "path")
     command("snapshot", "path", "folder")
     command("check", "path")
@@ -73,7 +76,7 @@ def main(a):
         print(run.Versions(a.folder).add(a.path))
     elif a.cmd == "log":
         items = {i["id"]: i for i in run.posts(a.run).items()}
-        report.write(a.path, a.run, set(items), lambda r: run.verdict(a.run, items[r["id"]]).record(r))
+        report.write(a.path, a.run, items, lambda r: run.verdict(a.run, items[r["id"]]).record(r))
     else:
         settings = Settings.load(a.config or (run.posts(a.run).config() if a.cmd == "save" else None))
         if a.cmd == "config":

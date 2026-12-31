@@ -9,6 +9,7 @@ from pathlib import Path
 import page
 from checks import before_start, check
 from render import Browser
+from settings import STYLES
 
 SKILL = Path(__file__).resolve().parents[1]
 ID = re.compile(r"[a-z][a-z0-9-]*")
@@ -87,9 +88,9 @@ class Manuscript:
     def first_of(work):
         return Path(work).parent / "base" / Path(work).name
 
-    def checkout(self):
-        shutil.copy2(self.source, self.work)
-        shutil.copy2(self.source, self.first)
+    def checkout(self, origin):
+        shutil.copy2(origin, self.work)
+        shutil.copy2(origin, self.first)
 
     def save(self, settings, figures_edited):
         source = settings.writable(self.source)
@@ -165,7 +166,11 @@ def add_post(a, settings):
     view, folder = settings.view(a.view), settings.project(a.project)
     if not (a.post or folder):
         raise ValueError("--post 를 주거나, 설정의 output 과 함께 --project 를 준다")
-    source = Path(a.post or folder / f"{a.view}.html").expanduser().resolve()
+    style = a.style or settings.style
+    name = a.view if style == STYLES[0] else f"{a.view}_{style}"  # 같은 시선을 두 형식으로 둘 수 있게 한다
+    source = origin = Path(a.post or folder / f"{name}.html").expanduser().resolve()
+    if a.mode == "revise" and not a.post and not source.exists():
+        origin = folder / f"{a.view}.html"  # 문장형 글을 읽어 다른 형식의 새 파일로 저장한다. 문장형 글은 그대로 둔다
     if source.suffix.lower() != ".html":
         raise ValueError("글은 .html 파일이어야 한다")
     if any(i["source"] == str(source) for i in register.items()):
@@ -189,7 +194,7 @@ def add_post(a, settings):
             raise ValueError("새 글에는 --topic 이 있어야 한다")
         template = existing(a.template, "형식") if a.template else settings.template
     else:
-        stop, fixable = before_start(existing(source, "글").read_text(encoding="utf-8"), settings, will_edit=a.mode != "probe")
+        stop, fixable = before_start(existing(origin, "글").read_text(encoding="utf-8"), settings, will_edit=a.mode != "probe")
         for line in stop + fixable:
             print("[원문]", line)
         if stop:
@@ -203,11 +208,11 @@ def add_post(a, settings):
     if a.mode == "new":
         if not template:
             template = versions / "template.html"
-            template.write_text(page.skeleton(), encoding="utf-8")
+            template.write_text(page.skeleton(bullets=style == "개조식"), encoding="utf-8")
     else:
-        Manuscript(work, source).checkout()
+        Manuscript(work, source).checkout(origin)
         print("원고", Versions(versions).add(work))
-    item = {"id": a.id, "path": str(work), "source": str(source), "mode": a.mode, "view": view, "evidence": [str(e) for e in evidence],
+    item = {"id": a.id, "path": str(work), "source": str(source), "mode": a.mode, "view": view, "style": style, "evidence": [str(e) for e in evidence],
             "topic": a.topic, "template": template and str(template), "note": a.note, "diagnosis": diagnosis and str(diagnosis)}
     print("등록", register.add(item, settings))
 

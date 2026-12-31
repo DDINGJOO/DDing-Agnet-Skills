@@ -64,7 +64,9 @@ resume-harness도 기본 설치에 포함됩니다. 프로젝트의 노션, 글,
 
 > 이 사실 메모로 SRE 시선의 경력기술서 한 쪽을 새로 써 줘. 저장하기 전에 결과를 보여 줘.
 
-Claude Code의 Workflow로 실행합니다. Workflow가 없는 Codex에서는 [재생 실행기](skills/writing/resume-harness/references/codex.md)가 요청을 나누고 독립 에이전트가 답합니다. 다만 저장한 응답을 재생해 끝까지 도는 것만 확인했고, 실제 Codex 에이전트로는 아직 돌려 보지 않았습니다. 노션 같은 외부 출처는 쓰는 도구에 따로 연결돼 있어야 합니다. 글의 형식은 HTML 한 쪽만 지원합니다.
+> 이 글을 개조식으로 다시 써 줘. 문장마다 면접에서 뭐라고 답할지도 남겨 줘.
+
+Claude Code의 Workflow로 실행합니다. Workflow가 없는 Codex에서는 [재생 실행기](skills/writing/resume-harness/references/codex.md)가 요청을 나누고 독립 에이전트가 답합니다. 다만 저장한 응답을 재생해 끝까지 도는 것만 확인했고, 실제 Codex 에이전트로는 아직 돌려 보지 않았습니다. 노션 같은 외부 출처는 쓰는 도구에 따로 연결돼 있어야 합니다. 글은 문장형(기본)이나 개조식으로 쓰고, 파일은 HTML 한 쪽만 지원합니다.
 
 ## 학습 실행기
 
