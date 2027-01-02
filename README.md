@@ -8,6 +8,7 @@ Codex와 Claude Code에서 함께 쓰는 한국어 스킬 모음입니다. 컴�
 | --- | --- | --- |
 | 배우기 | [study-explain](skills/learning/study-explain/SKILL.md) | 데이터베이스 인덱스를 처음부터 한 조각씩 설명해 줘. SQL은 써 봤어. |
 | 공부 | [study-dialogue](skills/learning/study-dialogue/SKILL.md) | 오늘 공부한 캐시 무효화를 설명할 테니 면접관처럼 반례로 물어봐 줘. |
+| 글감 인터뷰 | [writing-interview](skills/writing/writing-interview/SKILL.md) | 이 기능을 만든 에이전트를 인터뷰해서 블로그 글을 써 줘. |
 | 글쓰기 | [evidence-writing](skills/writing/evidence-writing/SKILL.md) | 이 실험 기록으로 블로그와 이력서, Notion 초안을 각각 써 줘. |
 | 작업 기록 | [notion-worklog](skills/writing/notion-worklog/SKILL.md) | 오늘 한 일을 Notion에 작업 일지로 남기고 경력기술서에 쓸 만한 것은 따로 모아 줘. |
 | 퇴고 자동화 | [writing-harness](skills/writing/writing-harness/SKILL.md) | 이 원고를 독립 검수 후 퇴고하고 다시 채점해서 결과를 기록해 줘. |

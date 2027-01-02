@@ -1,0 +1,4 @@
+interface:
+  display_name: "인터뷰로 글감 모으기"
+  short_description: "작업 기록과 담당 에이전트를 취재해 글의 근거를 메모로 정리합니다"
+  default_prompt: "$writing-interview로 이 작업에서 나온 글감을 찾고 그 일을 한 에이전트를 인터뷰해서 글 쓸 준비를 해 줘."
